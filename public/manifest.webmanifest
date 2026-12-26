@@ -1,0 +1,16 @@
+{
+  "id": "./",
+  "name": "百变魔尺 · 36 段",
+  "short_name": "百变魔尺",
+  "description": "跟着三维动画拼魔尺，挑战新造型，保存自己的拼法。",
+  "lang": "zh-CN",
+  "scope": "./",
+  "start_url": "./",
+  "display": "standalone",
+  "theme_color": "#fcfbf7",
+  "background_color": "#fcfbf7",
+  "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

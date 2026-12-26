@@ -1,0 +1,472 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { chromium, webkit } from 'playwright'
+import type { Page } from 'playwright'
+import { playable } from '../src/data/catalog.ts'
+import { backup, emptyLibrary, restore } from '../src/storage.ts'
+import { fixture } from './fixture.ts'
+
+const portrait={width:744,height:1133}, landscape={width:1133,height:744}
+const options={viewport:portrait,isMobile:true,hasTouch:true,deviceScaleFactor:2,locale:'zh-CN'}
+const button=(p:Page,name:string)=>p.getByRole('button',{name,exact:true})
+const tap=(p:Page,name:string)=>button(p,name).tap()
+const visible=(p:Page,text:string)=>p.getByText(text,{exact:true}).first().waitFor({state:'visible'})
+const offlineReady='已准备好离线使用'
+const shots=process.env.SCREENSHOTS
+async function picture(p:Page,name:string) {
+  if (shots) await p.screenshot({path:shots+'/'+name+'.png',scale:'css'})
+}
+async function fit(p:Page) {
+  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'overflow on '+p.url())
+  for (const item of await p.locator('.playbar button, .lesson-head button').all()) {
+    const r=await item.boundingBox(), v=p.viewportSize()!
+    assert.ok(r && r.x>=-1 && r.y>=-1 && r.x+r.width<=v.width+1 && r.y+r.height<=v.height+1,'unreachable '+await item.textContent())
+  }
+}
+async function waitForImages(p:Page) {
+  await p.evaluate(()=>Promise.all(Array.from(document.querySelectorAll('img')).map(e=>{
+    e.loading='eager'
+    return e.decode()
+  })))
+}
+async function install(p:Page,url:string) {
+  await p.goto(url)
+  await tap(p,'本机与备份')
+  await visible(p,offlineReady)
+  await tap(p,'关闭')
+  await p.evaluate(async()=>{await navigator.serviceWorker.ready})
+  await p.waitForFunction(()=>!!navigator.serviceWorker.controller)
+}
+async function renderer(p:Page) {
+  return p.locator('.stage canvas').first().evaluate((c:HTMLCanvasElement)=>{
+    return c.getContext('webgl2')?'WebGL2':'Canvas2D'
+  })
+}
+
+async function dragAndCenter(page:Page) {
+  const overlay=page.locator('.stage canvas[role=img]')
+  const box=(await overlay.boundingBox())!
+  const before=await overlay.screenshot()
+  const x=box.x+box.width/2, y=box.y+box.height/2
+  await page.mouse.move(x,y)
+  await page.mouse.down()
+  await page.mouse.move(x+96,y-75,{steps:9})
+  await page.mouse.up()
+  assert.notDeepEqual(await overlay.screenshot(),before,'drag should change the view')
+  await tap(page,'回正')
+  assert.deepEqual(await overlay.screenshot(),before,'return to the preset camera')
+}
+
+async function checkLoop(page:Page) {
+  const overlay=page.locator('.stage canvas[role=img]')
+  await overlay.evaluate((canvas:HTMLCanvasElement)=>{
+    const context=canvas.getContext('2d')!
+    const clear=context.clearRect.bind(context)
+    let last=performance.now(),cycles=0
+    context.clearRect=(...args)=>{
+      const now=performance.now()
+      // The hold at the end of a demonstration lasts 1.4 s.
+      if(now-last>1000) canvas.dataset.cycles=String(++cycles)
+      clear(...args)
+      last=now
+      if(cycles>=3)context.clearRect=clear
+    }
+  })
+  await tap(page,'循环本步')
+  await page.locator('canvas[data-cycles="3"]').waitFor({timeout:16500})
+  await visible(page,'第 2 / 23 步')
+  await tap(page,'循环本步')
+  await page.waitForTimeout(2400)
+  const stopped=await overlay.screenshot()
+  await page.waitForTimeout(1750)
+  assert.deepEqual(await overlay.screenshot(),stopped,'stopped loop must stay at the result')
+  await tap(page,'重播')
+  await page.waitForTimeout(660)
+  // Simulate the visibility events without assuming the host OS suspends
+  // a background tab. A device lock/resume is covered by the iPad checklist.
+  await page.evaluate(()=>{
+    Object.defineProperty(document,'hidden',{configurable:true,value:true})
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await page.waitForTimeout(100)
+  await page.evaluate(()=>{
+    Reflect.deleteProperty(document,'hidden')
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await visible(page,'第 2 / 23 步')
+  assert.deepEqual(await overlay.screenshot(),stopped,'resume on the same settled step')
+}
+
+async function run(engine:typeof chromium) {
+  const s=await fixture(), recovery=await fixture(), name=engine.name()
+  let browser
+  try {
+    browser=await engine.launch({headless:true})
+    const errors:string[]=[]
+    const context=await browser.newContext(options)
+    context.on('page',page=>page.on('pageerror',e=>errors.push(e.message)))
+    context.setDefaultTimeout(9000)
+    const p=await context.newPage()
+    await install(p,s.url)
+    await waitForImages(p)
+    assert.equal(await p.locator('.grid > .tile').count(),playable.length)
+    const cached=await p.evaluate(async()=> (await (await caches.open((await caches.keys())[0])).keys()).length)
+    assert.equal(cached,s.count-1)
+    await fit(p)
+    await picture(p,name+'-home')
+    await tap(p,'拓展造型')
+    assert.equal(await p.locator('.grid > .tile').count(),playable.filter(m=>!m.card).length)
+    assert.equal(await p.locator('.grid .number').count(),0)
+    await tap(p,'4 星难度')
+    assert.equal(await p.locator('.grid > .tile').count(),playable.filter(m=>m.level===4).length)
+    await tap(p,'全部难度')
+    console.log(name,browser.version(),s.size,'bytes,',cached,'offline assets')
+    // Removing the server works even when the browser's network-override
+    // machinery would otherwise intercept navigation before the worker.
+    s.close()
+    await p.close()
+    const page=await context.newPage()
+    await page.goto(s.url)
+    await visible(page,'选个造型')
+    const opening=await page.evaluate(()=>Math.round(performance.now()))
+    await tap(page,'全部卡片')
+    await visible(page,'缺失')
+    await waitForImages(page)
+    assert.equal(await page.locator('.archive > *').count(),42)
+    await page.locator('.missing').scrollIntoViewIfNeeded()
+    for (const viewport of [landscape,{width:375,height:812},portrait]) {
+      await page.setViewportSize(viewport)
+      const clipped=await page.locator('.archive .double').evaluateAll(cards=>cards.flatMap(card=>{
+        const box=card.getBoundingClientRect()
+        return Array.from(card.querySelectorAll('b, .tag')).filter(label=>{
+          const r=label.getBoundingClientRect()
+          return r.bottom>box.bottom || r.top<box.top || r.height<14
+        }).map(label=>label.textContent)
+      }))
+      assert.deepEqual(clipped,[],'double card caption clipping at '+viewport.width)
+    }
+    await page.locator('.missing').scrollIntoViewIfNeeded()
+    await picture(page,name+'-archive')
+    await tap(page,'剑，待定')
+    await visible(page,'拼法待定')
+    assert.equal(await button(page,'跟着拼').count(),0)
+    await tap(page,'关闭')
+    await tap(page,'台灯，待定')
+    await tap(page,'试试拓展造型「斜座台灯」')
+    await visible(page,'斜座台灯')
+    await tap(page,'对照 6 号原卡')
+    await waitForImages(page)
+    assert.equal(await page.locator('dialog img.reference').getAttribute('src'),'./cards/6.webp')
+    await picture(page,name+'-compare')
+    await tap(page,'看立体图')
+    await button(page,'跟着拼').waitFor()
+    await tap(page,'关闭')
+    await tap(page,'麦克风')
+    await tap(page,'看原卡')
+    await waitForImages(page)
+    await tap(page,'看立体图')
+    await tap(page,'看图挑战')
+    await tap(page,'看提示')
+    await tap(page,'下一条提示')
+    await visible(page,'提示 2 / 23')
+    await tap(page,'跟着拼')
+    await visible(page,'第 2 / 23 步')
+    await fit(page)
+    await page.setViewportSize(landscape)
+    await page.waitForTimeout(550)
+    await fit(page)
+    await picture(page,name+'-learn')
+    console.log(name,'offline restart',opening,'ms, rendering with',await renderer(page))
+    await checkLoop(page)
+    await dragAndCenter(page)
+    await visible(page,'第 2 / 23 步')
+    await tap(page,'下一步')
+    await tap(page,'上一步')
+    await tap(page,'重播')
+    await tap(page,'看全尺')
+    await tap(page,'看近点')
+    await tap(page,'数一数')
+    await visible(page,'第 1 / 6 道')
+    await tap(page,'看怎么转')
+    await tap(page,'这步拼完')
+    await tap(page,'继续拼')
+    await tap(page,'查看全部步骤')
+    await picture(page,name+'-steps')
+    await tap(page,'第 23 步')
+    await tap(page,'返回')
+    await page.reload()
+    await visible(page,'第 23 / 23 步')
+    await picture(page,name+'-continue')
+    await page.locator('.resume').tap()
+    await tap(page,'查看全部步骤')
+    assert.ok(await page.locator('[aria-current=step]').evaluate(el=>{
+      const box=el.parentElement!.getBoundingClientRect(), item=el.getBoundingClientRect()
+      return item.top>=box.top-1 && item.bottom<=box.bottom+1
+    }),'the current step must be visible on open')
+    await picture(page,name+'-steps-last')
+    await tap(page,'关闭')
+    await tap(page,'对照成品')
+    await picture(page,name+'-end')
+    await tap(page,'继续拼')
+    await tap(page,'我拼好啦')
+    await tap(page,'回到图鉴')
+    await tap(page,'麦克风，已拼好')
+    await tap(page,'看图挑战')
+    await tap(page,'我拼好啦')
+    await tap(page,'回到图鉴')
+    await tap(page,'闯关')
+    await visible(page,'已拼好 1 / '+playable.length)
+    await tap(page,'继续闯关')
+    await visible(page,'看图挑战')
+    await tap(page,'我拼好啦')
+    await tap(page,'回到图鉴')
+    await tap(page,'创作')
+    await tap(page,'自由创作')
+    await fit(page)
+    await picture(page,name+'-editor')
+    await dragAndCenter(page)
+    assert.ok(await button(page,'保存作品').isDisabled())
+    const pick=page.locator('.stage canvas[role=img]')
+    const area=(await pick.boundingBox())!
+    await pick.tap({position:{x:area.width*.25,y:area.height/2}})
+    const selected=page.locator('.locator.interactive')
+    assert.notEqual(await selected.getAttribute('aria-label'),'从深蓝端数第 18 道缝')
+    await pick.tap({position:{x:area.width/2,y:area.height/2}})
+    assert.equal(await selected.getAttribute('aria-label'),'从深蓝端数第 18 道缝')
+    // Look along the joint from the two opposite sides. The same screen
+    // direction should now produce opposite physical turns.
+    for (const dx of [95,-95]) {
+      const x=area.x+area.width/2, y=area.y+area.height/2
+      await tap(page,'回正')
+      await page.mouse.move(x,y)
+      await page.mouse.down()
+      await page.mouse.move(x+dx,y,{steps:6})
+      await page.mouse.up()
+      await tap(page,'左转一格')
+      await page.locator('.editor .primary:enabled').waitFor()
+    }
+    await tap(page,'保存作品')
+    await visible(page,'魔尺已经回到起点啦，先扭出一个新造型吧')
+    await tap(page,'重来')
+    await tap(page,'重新开始')
+    for (const action of ['右转一格','右转一格','下一道缝','左转一格'])await tap(page,action)
+    await visible(page,'会碰到紫色和粉色的部分，换个方向试试')
+    await tap(page,'保存作品')
+    await visible(page,'生成 2 步教程')
+    await tap(page,'关闭')
+    await tap(page,'重来')
+    await tap(page,'重新开始')
+    for (const action of ['左转一格','右转一格','下一道缝','左转一格','撤销','上一道缝','右转一格','保存作品'])
+      await tap(page,action)
+    await visible(page,'生成 1 步教程，已省去 2 步重复尝试')
+    await page.getByRole('textbox').fill('小转弯')
+    await tap(page,'保存')
+    await tap(page,'跟着拼')
+    await tap(page,'摆好啦')
+    await visible(page,'第 1 / 1 步')
+    await tap(page,'返回')
+    await tap(page,'本机与备份')
+    const [download]=await Promise.all([page.waitForEvent('download'),tap(page,'导出备份')])
+    const buffer=await readFile(await download.path())
+    const saved=restore(buffer.toString())
+    assert.equal(saved.works[0].name,'小转弯')
+    assert.deepEqual(saved.works[0].moves,[[18,-1]])
+    assert.equal(saved.progress[0].step,1)
+    assert.deepEqual(saved.completed,['card-36a','square'])
+    await context.close()
+    const fresh=await browser.newContext(options)
+    fresh.setDefaultTimeout(9000)
+    const target=await fresh.newPage()
+    target.on('pageerror',e=>errors.push(e.message))
+    await install(target,recovery.url)
+    await tap(target,'本机与备份')
+    const input=target.locator('input[type=file]')
+    const file={name:'backup.json',mimeType:'application/json',buffer}
+    await input.setInputFiles(file)
+    await visible(target,'要覆盖本机记录吗？')
+    await tap(target,'取消')
+    await visible(target,'0 件作品、0 个进度、0 个已完成造型')
+    await input.setInputFiles(file)
+    await tap(target,'确认覆盖并恢复')
+    await visible(target,'已恢复备份。')
+    await input.setInputFiles({...file,buffer:Buffer.from('{"broken":true}')})
+    await visible(target,'备份内容不完整或版本不支持，原来的记录已保留。')
+    // Abort a real IndexedDB write after put(). Both the in-memory library
+    // and the copy read from disk on reload must keep the previous records.
+    await input.setInputFiles({...file,buffer:Buffer.from(backup(emptyLibrary()))})
+    await visible(target,'要覆盖本机记录吗？')
+    await target.evaluate(()=>{
+      const put=IDBObjectStore.prototype.put
+      IDBObjectStore.prototype.put=function(...args){
+        IDBObjectStore.prototype.put=put
+        const request=put.apply(this,args)
+        this.transaction.abort()
+        return request
+      }
+    })
+    await tap(target,'确认覆盖并恢复')
+    await visible(target,'本机无法保存，请检查剩余空间。原来的记录已保留。')
+    await tap(target,'取消')
+    await visible(target,'1 件作品、1 个进度、2 个已完成造型')
+    await target.reload()
+    await visible(target,'小转弯')
+    await tap(target,'本机与备份')
+    await visible(target,'1 件作品、1 个进度、2 个已完成造型')
+    const [copy]=await Promise.all([target.waitForEvent('download'),tap(target,'导出备份')])
+    assert.deepEqual(restore(await readFile(await copy.path(),'utf8')),saved)
+    await tap(target,'关闭')
+    await testPartialEviction(target,recovery.state)
+    await testUpgrade(target,recovery.state)
+    await fresh.close()
+    assert.deepEqual(errors,[])
+    console.log(name,'offline, progress, challenge, editor, backup, restore and corrupt file passed')
+  } finally {
+    await browser?.close()
+    s.close()
+    recovery.close()
+  }
+}
+
+async function testPartialEviction(page:Page,state:{broken:boolean}) {
+  state.broken=true
+  const removed=await page.evaluate(async()=>{
+    const cache=await caches.open((await caches.keys())[0])
+    return cache.delete('./cards/42.webp')
+  })
+  assert.ok(removed)
+  await page.reload()
+  await tap(page,'本机与备份')
+  await visible(page,'资源未下载完整，请联网后重新打开。')
+  await visible(page,'1 件作品、1 个进度、2 个已完成造型')
+  state.broken=false
+  await page.reload()
+  await tap(page,'本机与备份')
+  await visible(page,offlineReady)
+  assert.ok(await page.evaluate(async()=>!!(await caches.match('./cards/42.webp'))))
+  await tap(page,'关闭')
+  console.log('evicted card detected and restored without losing progress')
+}
+
+// In waitForFunction a Promise is already truthy. Await each browser query
+// before deciding whether an installation or activation has finished.
+async function waitForState(condition:()=>Promise<boolean>,message:string){
+  const until=Date.now()+10000
+  while (!await condition()) {
+    if (Date.now()>until) throw new Error(message)
+    await new Promise(resolve=>setTimeout(resolve,50))
+  }
+}
+
+async function testUpgrade(page:Page,state:{update:boolean,broken:boolean,unavailable:number}) {
+  const versions=()=>page.evaluate(()=>caches.keys())
+  const original=(await versions())[0]
+  state.update=true
+  state.broken=true
+  const failed=await page.evaluate(async()=>{
+    const r=await navigator.serviceWorker.ready
+    const result=new Promise<string>(resolve=>{
+      r.addEventListener('updatefound',()=>{
+        const next=r.installing!
+        next.addEventListener('statechange',()=>{
+          if (['redundant','installed'].includes(next.state)) resolve(next.state)
+        })
+      },{once:true})
+    })
+    await r.update()
+    return Promise.race([result,new Promise(resolve=>setTimeout(()=>resolve('timeout'),10000))])
+  })
+  assert.equal(failed,'redundant')
+  assert.ok(state.unavailable>0)
+  assert.ok((await versions()).includes(original))
+  await page.reload()
+  await visible(page,'小转弯')
+  await tap(page,'全部卡片')
+  await waitForImages(page)
+  await tap(page,'本机与备份')
+  await visible(page,offlineReady)
+  await tap(page,'关闭')
+  await waitForState(()=>page.evaluate(async()=>!(await navigator.serviceWorker.ready).installing),'failed installation still running')
+  state.broken=false
+  await page.evaluate(async()=>{await (await navigator.serviceWorker.ready).update()})
+  await waitForState(()=>page.evaluate(async()=>!!(await navigator.serviceWorker.ready).waiting),'update not installed')
+  await tap(page,'本机与备份')
+  await visible(page,'已可离线。关闭所有窗口后再打开，即可更新。')
+  assert.ok((await versions()).includes(original))
+  const context=page.context(), url=page.url()
+  await page.close()
+  const updated=await context.newPage()
+  await updated.goto(url)
+  await visible(updated,'小转弯')
+  await waitForState(()=>updated.evaluate(async()=>{
+    const keys=await caches.keys()
+    return keys.length===1 && keys[0].includes('updated-')
+  }),'new library not activated')
+  await tap(updated,'本机与备份')
+  await visible(updated,'1 件作品、1 个进度、2 个已完成造型')
+  await visible(updated,offlineReady)
+  console.log('interrupted upgrade, old cached pictures, successful atomic update and persistence passed')
+}
+
+async function testBrokenInstall() {
+  const s=await fixture()
+  s.state.broken=true
+  const browser=await chromium.launch({headless:true})
+  try {
+    const page=await browser.newPage(options)
+    page.setDefaultTimeout(10000)
+    await page.goto(s.url)
+    await tap(page,'本机与备份')
+    await visible(page,'资源未下载完整，请联网后重新打开。')
+    assert.ok(s.state.unavailable>0)
+    assert.equal(await page.evaluate(()=>!!navigator.serviceWorker.controller),false)
+    s.state.broken=false
+    await install(page,s.url)
+    console.log('partial first download detected, complete retry passed')
+    await page.addInitScript(()=>{
+      const context=HTMLCanvasElement.prototype.getContext
+      Object.defineProperty(HTMLCanvasElement.prototype,'getContext',{
+        value:function(kind:string,...params:unknown[]){
+          if(kind==='webgl2')return null
+          return Reflect.apply(context,this,[kind,...params])
+        }
+      })
+    })
+    await page.reload()
+    await page.setViewportSize({width:768,height:1024})
+    await tap(page,'鱼')
+    await tap(page,'跟着拼')
+    await tap(page,'摆好啦')
+    await fit(page)
+    await page.waitForFunction(()=>{
+      const c=document.querySelector<HTMLCanvasElement>('.stage canvas')!
+      const ctx=c.getContext('2d')
+      return c.width>400 && ctx && ctx.getImageData(0,0,c.width,c.height).data.some(v=>v>0)
+    })
+    assert.equal(await renderer(page),'Canvas2D')
+    await tap(page,'下一步')
+    await tap(page,'数一数')
+    await tap(page,'暂停')
+    await visible(page,'第 1 / 6 道')
+    await tap(page,'数下一道')
+    await visible(page,'第 2 / 6 道')
+    await tap(page,'退一道')
+    await tap(page,'接着数')
+    await visible(page,'第 6 / 6 道')
+    await picture(page,'seams')
+    await tap(page,'再数一次')
+    await visible(page,'第 1 / 6 道')
+    await tap(page,'看怎么转')
+    await visible(page,'第 2 / 5 步')
+    await page.setViewportSize({width:390,height:844})
+    await fit(page)
+    await page.waitForTimeout(2800)
+    await picture(page,'fallback-phone')
+    await page.setViewportSize({width:844,height:390})
+    await fit(page)
+    await picture(page,'fallback-narrow')
+    console.log('Canvas 2D fallback, 768×1024, small viewports and seam counting passed')
+  } finally {await browser.close();s.close()}
+}
+
+await testBrokenInstall()
+for(const engine of [webkit,chromium]) await run(engine)

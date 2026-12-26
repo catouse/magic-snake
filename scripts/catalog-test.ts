@@ -1,0 +1,107 @@
+import { strict as assert } from 'node:assert'
+import { chromium } from 'playwright'
+import { catalog, playable } from '../src/data/catalog.ts'
+import { fixture } from './fixture.ts'
+
+// Walk the entire build from the installed worker, not the dev server.
+// The short tests use real animation timing. This longer check advances
+// Playwright's clock across the hold, the motion and the settled frame.
+const s=await fixture('/toys/snake/')
+const browser=await chromium.launch({headless:true})
+try {
+  const context=await browser.newContext({
+    viewport:{width:744,height:1133},locale:'zh-CN',isMobile:true,hasTouch:true,deviceScaleFactor:1
+  })
+  context.setDefaultTimeout(10000)
+  const errors:string[]=[]
+  context.on('page',page=>page.on('pageerror',e=>errors.push(e.message)))
+  const first=await context.newPage()
+  await first.goto(s.url)
+  await first.getByRole('button',{name:'本机与备份'}).tap()
+  await first.getByText('已准备好离线使用',{exact:true}).waitFor()
+  assert.equal(await first.evaluate(async()=>(await navigator.serviceWorker.ready).scope),s.url)
+  await first.close()
+  s.close()
+  const page=await context.newPage()
+  const tap=async(name:string)=>page.getByRole('button',{name,exact:true}).dispatchEvent('click')
+  await page.goto(s.url+'?from=home')
+  await page.getByText('选个造型',{exact:true}).waitFor()
+  await page.clock.install({time:new Date('2026-05-01T12:00:00Z')})
+  await page.clock.pauseAt(new Date('2026-05-01T12:00:10Z'))
+  let steps=0, originals=0, variants=0
+  const done=new Set<string>()
+  const archive=page.locator('.archive > *')
+  for (const original of catalog.filter(m=>m.card)) {
+    if (!await archive.count()) await tap('全部卡片')
+    const slot=archive.nth(original.card!-1)
+    const member=original.id.slice(-1)
+    if (member==='a' || member==='b') await slot.locator('button').nth(member==='a'?0:1).dispatchEvent('click')
+    else await slot.dispatchEvent('click')
+    assert.equal(await page.locator('dialog h2').innerText(),original.name)
+    let target=original
+    if (original.pending) {
+      target=playable.find(m=>m.variantOf===original.id)!
+      assert.ok(target,original.name)
+      const dialog=page.locator('dialog')
+      assert.equal(await dialog.locator('img.reference').getAttribute('src'),'./cards/'+original.id.slice(5)+'.webp')
+      await dialog.locator('img.reference').evaluate((image:HTMLImageElement)=>image.decode())
+      await tap('试试拓展造型「'+target.name+'」')
+      await tap('对照 '+original.card+' 号原卡')
+      variants++
+    } else {
+      await tap('看原卡')
+      originals++
+    }
+    const photo=page.locator('dialog img.reference')
+    assert.equal(await photo.getAttribute('src'),'./cards/'+original.id.slice(5)+'.webp')
+    await photo.evaluate((image:HTMLImageElement)=>image.decode())
+    await tap('看立体图')
+    assert.equal(await page.locator('dialog h2').innerText(),target.name)
+    await tap('关闭')
+  }
+  assert.equal(originals+variants,44)
+  assert.equal(await archive.count(),42)
+  await tap('返回图鉴')
+  for (const m of playable) {
+    if (done.size%5===0) await page.setViewportSize(done.size%10 ? {width:1133,height:744} : {width:744,height:1133})
+    await tap(m.name)
+    await tap('跟着拼')
+    await tap('摆好啦')
+    const count=m.moves.length
+    for (let i=1;i<=count;i++) {
+      await page.clock.fastForward(460)
+      await page.clock.fastForward(2260)
+      const result=await page.evaluate(()=>{
+        const label=document.querySelector('.step-button')?.textContent
+        const c=document.querySelector<HTMLCanvasElement>('.stage canvas[role=img]')!
+        const ctx=c.getContext('2d')!
+        const middle=ctx.getImageData(c.width/2-5,c.height/2-5,10,10)
+        const action=document.querySelector<HTMLButtonElement>('.playbar .primary')!
+        const rect=action.getBoundingClientRect()
+        const visible=rect.right<=innerWidth+1 && rect.bottom<=innerHeight+1 && rect.height>=40
+        return {label,visible,marked:middle.data.some(x=>x>0),text:action.textContent}
+      })
+      assert.deepEqual(result,{label:'第 '+i+' / '+count+' 步',visible:true,marked:true,text:i===count?'我拼好啦':'下一步'},m.name+' '+i)
+      steps++
+      if (i<count) await page.locator('.playbar .primary').dispatchEvent('click')
+    }
+    await tap('我拼好啦')
+    await tap('回到图鉴')
+    assert.ok(!done.has(m.id))
+    done.add(m.id)
+    if (done.size%10===0) console.log(done.size,'tutorials,',steps,'steps')
+  }
+  console.log('Completed',done.size,'lessons and',steps,'steps. Reopening the saved library.')
+  await page.clock.resume()
+  await page.reload()
+  await page.getByText('选个造型',{exact:true}).waitFor()
+  await tap('闯关')
+  assert.equal(await page.locator('.score').textContent(),'已拼好 '+playable.length+' / '+playable.length)
+  assert.equal(await page.locator('.awards .lit').count(),4)
+  assert.equal(await page.getByRole('button',{name:'继续闯关'}).count(),0)
+  assert.deepEqual(errors,[])
+  console.log('Offline subpath,',originals,'originals,',variants,'adaptations,',done.size,'lessons,',steps,'steps and all badges passed')
+} finally {
+  s.close()
+  await browser.close()
+}

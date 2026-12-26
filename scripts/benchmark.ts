@@ -1,0 +1,94 @@
+import { strict as assert } from 'node:assert'
+import { chromium, webkit } from 'playwright'
+import { fixture } from './fixture.ts'
+
+// A 30 s orbit in the real lesson view. Count the overlay repaints as well
+// as frame intervals, so a fast but frozen canvas cannot pass the check.
+for (const profile of ['webkit','chromium','headless-shell']) {
+  const engine=profile==='webkit'?webkit:chromium
+  const s=await fixture()
+  const browser=await engine.launch({headless:true,channel:profile==='chromium'?'chromium':undefined})
+  try {
+    const context=await browser.newContext({
+      isMobile:true,hasTouch:true,viewport:{width:1133,height:744},deviceScaleFactor:2,locale:'zh-CN'
+    })
+    const page=await context.newPage()
+    page.setDefaultTimeout(12000)
+    const tap=(name:string)=>page.getByRole('button',{name,exact:true}).tap()
+    await page.goto(s.url)
+    await tap('本机与备份')
+    await page.getByText('已准备好离线使用',{exact:true}).waitFor()
+    await page.waitForFunction(()=>!!navigator.serviceWorker.controller)
+    s.close()
+    const launches:number[]=[]
+    for (let i=0;i<3;i++) {
+      await page.reload()
+      await page.getByText('选个造型',{exact:true}).waitFor()
+      launches.push(await page.evaluate(()=>Math.round(performance.now())))
+    }
+    await tap('恐龙')
+    await tap('跟着拼')
+    await tap('查看全部步骤')
+    await tap('第 16 步')
+    await page.waitForTimeout(3000)
+    const canvas=page.locator('.stage canvas[role=img]')
+    const box=(await canvas.boundingBox())!
+    const x=box.x+box.width/2, y=box.y+box.height/2
+    await canvas.evaluate(el=>{
+      el.addEventListener('pointerdown',e=>{
+        (el as HTMLElement).dataset.pointer=String((e as PointerEvent).pointerId)
+      },{once:true})
+    })
+    await page.mouse.move(x,y)
+    await page.mouse.down()
+    const stats=await canvas.evaluate(async(el:HTMLCanvasElement,{x,y})=>{
+      const pointerId=Number(el.dataset.pointer)
+      if (!pointerId) throw new Error('Pointer down not received')
+      const model=el.previousElementSibling as HTMLCanvasElement
+      const gl=model.getContext('webgl2')
+      const info=gl?.getExtension('WEBGL_debug_renderer_info')
+      const renderer=gl && info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : null
+      const ctx=el.getContext('2d')!
+      let count=0
+      const original=ctx.clearRect.bind(ctx)
+      ctx.clearRect=(...args)=>{count++;original(...args)}
+      const intervals:number[]=[]
+      await new Promise<void>(finish=>{
+        let start=0,last=0
+        function orbit(t:number) {
+          if (!start) start=t
+          if (last) intervals.push(t-last)
+          last=t
+          const phase=(t-start)/840
+          el.dispatchEvent(new PointerEvent('pointermove',{
+            clientX:x+160*Math.sin(phase),clientY:y+85*Math.cos(phase),
+            pointerId,buttons:1,pointerType:'mouse',bubbles:true
+          }))
+          if (t-start<30000) requestAnimationFrame(orbit)
+          else finish()
+        }
+        requestAnimationFrame(orbit)
+      })
+      const during=count
+      await new Promise(resolve=>setTimeout(resolve,1000))
+      ctx.clearRect=original
+      intervals.sort((a,b)=>a-b)
+      const at=(fraction:number)=>Number(intervals[Math.floor(fraction*intervals.length)].toFixed(2))
+      return {
+        backend:gl?'WebGL2':'Canvas2D',renderer,model:model.width,overlay:el.width,
+        frames:intervals.length,draws:during,idle:count-during,
+        p50:at(.5),p95:at(.95),p99:at(.99),
+        within34:Number((100*intervals.filter(t=>t<=34).length/intervals.length).toFixed(2))
+      }
+    },{x,y})
+    await page.mouse.up()
+    console.log(JSON.stringify({profile,browser:browser.version(),bytes:s.size,firstLoad:s.state.bytes,requests:s.state.requests,launches,...stats}))
+    assert.ok(stats.draws>=stats.frames,'active orbit must repaint')
+    assert.equal(stats.idle,0,'stationary model must stop drawing')
+    await page.getByText('第 16 / 25 步',{exact:true}).waitFor()
+    if (process.env.SCREENSHOTS) {
+      await tap('回正')
+      await page.screenshot({path:process.env.SCREENSHOTS+'/'+profile+'-orbit.png',scale:'css'})
+    }
+  } finally {await browser.close();s.close()}
+}
