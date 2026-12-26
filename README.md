@@ -1,5 +1,7 @@
 # 百变魔尺 · 36 段
 
+[打开百变魔尺](https://magic-snake-cvh.pages.dev/)
+
 给弥鹿 MiDeer MD2429 的本机跟练应用。把实物摆直，深蓝头在左、绿头在右，三角面朝上。第一次可以选 **1 号「鱼」**，5 步拼完。熟悉后试 **11 号「恐龙」**，练习立体转向。
 
 [接着拼](docs/previews/continue.png)　[分步动画画面](docs/previews/learn.png)　[数接缝](docs/previews/seams.png)　[双图卡和缺卡](docs/previews/archive.png)　[对照原卡](docs/previews/compare.png)　[自由创作](docs/previews/editor.png)
@@ -18,7 +20,7 @@
 
 ## 在 iPad 上使用
 
-1. 在 iPad 上打开部署好的 **HTTPS** 站点。自行托管时，运行下方的构建命令，将 `dist/` 中的全部文件放到静态站点。电脑上的 `127.0.0.1` 只供这台电脑预览。直接打开本地文件无法注册离线服务。参见 [Service Worker 的运行条件](https://developer.mozilla.org/zh-CN/docs/Web/API/Service_Worker_API)。
+1. 在 iPad 的 Safari 中打开 [magic-snake-cvh.pages.dev](https://magic-snake-cvh.pages.dev/)。电脑上的 `127.0.0.1` 只供这台电脑预览。自行托管需要使用 **HTTPS**，参见 [Service Worker 的运行条件](https://developer.mozilla.org/zh-CN/docs/Web/API/Service_Worker_API)。
 2. 在 iPad 的 Safari 中打开站点，点「分享」→「添加到主屏幕」。如果选项被收起，点「查看更多」。如有「作为网页 App 打开」，开启后再点「添加」。参见 [Apple 的 iPad 安装说明](https://support.apple.com/zh-cn/guide/ipad/ipad8f1f7a29/ipados)。
 3. **从主屏幕图标联网打开一次。** 点右上角的设置按钮，等「本机与备份」显示「已准备好离线使用」。准备中或未下载完整时，请联网重新打开。
 4. 打开飞行模式，退出后从主屏幕重开，试一个之前没看过的教程。安装、实机流畅度和触控表现需要在目标 iPad 上核对。
@@ -74,6 +76,12 @@ npm run benchmark
 - 从深蓝端数，关节 `j` 连接第 `j`、`j+1` 段，范围为 1 至 35。固定深蓝端一侧，轴朝绿色端一侧。`+`、`-` 表示正反四分之一圈，`=`、`~` 表示正反半圈。正向遵循右手定则。半圈两种转法的终点相同，经过的空间不同。
 - [几何与运动](src/model/snake.ts)、[转动碰撞检查](src/model/collision.ts)和[示范视角](src/model/guide.ts)由内置课程和作品共用。成品、步骤选择与动画读取同一组关节状态。图鉴使用静态缩略图，进入 3D 画面后才加载 WebGL 渲染模块。
 - 修改教程后运行 `node scripts/art.ts` 更新缩略图，再运行 `npm run audit:cards`、`npm test` 和 `npm run build`。新增随卡教程前要核对可见色块和轮廓，回放全部动作，检查遮挡，保留实物试拼记录。已有编号和步骤与本机进度相关，更新时注意兼容。
+
+### 自动发布和更新
+
+[catouse/magic-snake](https://github.com/catouse/magic-snake) 的 `main` 分支已连接 [Cloudflare Pages](https://developers.cloudflare.com/pages/configuration/git-integration/github-integration/)。每次推送到 `main`，Pages 都会在仓库根目录执行 `npm test && npm run audit:cards && npm run build`，成功后发布 `dist/` 到 [正式站](https://magic-snake-cvh.pages.dev/)。其他分支不自动发布。可以从 GitHub 提交的检查结果查看对应的部署。
+
+已安装的 iPad 联网打开时会检查更新。若「本机与备份」提示有新版，关闭这个站点的所有窗口，再从主屏幕打开。无需重新安装。离线时可继续用上次完整下载的版本。
 
 ### 静态托管
 
