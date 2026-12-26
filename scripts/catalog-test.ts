@@ -1,6 +1,10 @@
 import { strict as assert } from 'node:assert'
 import { chromium } from 'playwright'
 import { catalog, playable, stepCount } from '../src/data/catalog.ts'
+import { turnView } from '../src/model/guide.ts'
+import { lessonSteps } from '../src/model/lesson.ts'
+import { geometry } from '../src/model/snake.ts'
+import { orientation, START_VIEW } from '../src/model/view.ts'
 import { fixture } from './fixture.ts'
 
 // Walk the entire build from the installed worker, not the dev server.
@@ -28,7 +32,7 @@ try {
   await page.getByText('选个造型',{exact:true}).waitFor()
   await page.clock.install({time:new Date('2026-05-01T12:00:00Z')})
   await page.clock.pauseAt(new Date('2026-05-01T12:00:10Z'))
-  let steps=0, originals=0, variants=0
+  let steps=0, originals=0, variants=0, rotations=0
   const done=new Set<string>()
   const archive=page.locator('.archive > *')
   for (const original of catalog.filter(m=>m.card)) {
@@ -73,7 +77,18 @@ try {
     await tap('跟着拼')
     await tap('摆好啦')
     const count=stepCount(m)
+    const sequence=lessonSteps(m)
+    let view=START_VIEW
     for (let i=1;i<=count;i++) {
+      const move=sequence[i].move
+      const next=move ? turnView(geometry(sequence[i-1].pose),move) : START_VIEW
+      const changed=!!move && orientation(view).angleTo(orientation(next))>.01
+      assert.equal(await page.getByText('先转整把魔尺',{exact:true}).isVisible(),changed,m.name+' '+i)
+      if (changed) {
+        rotations++
+        await page.clock.fastForward(3200)
+      }
+      view=next
       await page.clock.fastForward(460)
       await page.clock.fastForward(m.pair && i===count ? 3000 : 2260)
       const result=await page.evaluate(()=>{
@@ -100,7 +115,7 @@ try {
     done.add(m.id)
     if (done.size%10===0) console.log(done.size,'tutorials,',steps,'steps')
   }
-  console.log('Completed',done.size,'lessons and',steps,'steps. Reopening the saved library.')
+  console.log('Completed',done.size,'lessons,',rotations,'camera moves and',steps,'steps. Reopening the saved library.')
   await page.clock.resume()
   await page.reload()
   await page.getByText('选个造型',{exact:true}).waitFor()

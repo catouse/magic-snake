@@ -10,12 +10,15 @@ import { bounds, displayView, orientation, START_VIEW, toView } from '../model/v
 import type { View } from '../model/view.ts'
 import { atlas, painter, projection } from './draw.ts'
 import type { Shot } from './draw.ts'
+import { reorient } from './reorient.ts'
 
 type StageProps = {
   pose: Pose
   view?: View
   tiltFlat?: boolean
   move?: Move
+  step?: number
+  onOrient?: (active: boolean) => void
   pair?: Pair
   joining?: boolean
   selected?: number
@@ -55,7 +58,9 @@ export function Stage(props: StageProps) {
     let sample: V[]=[]
     let joint=0, move: Move|undefined, view: View=START_VIEW, preset: View=START_VIEW
     let near=close, zoom=1, shot: Shot
-    let running=false, amount=0
+    let step: number|undefined, turn: ReturnType<typeof reorient>
+    let elapsed=0
+    let running=false, waitForRelease=false, amount=0
     let w=0,h=0
     let hits: V[]=[]
     const fingers=new Map<number,V>()
@@ -66,17 +71,22 @@ export function Stage(props: StageProps) {
       const fullScale=Math.max(.1,Math.min((w-56)/full.width,(h-46)/full.height))
       const pivot=joint?hinge(parts,joint).pivot:null
       const origin=near && pivot ? pivot : full.center
-      const scale=(near && pivot ? Math.min(w/9,h/5.2,112) : fullScale)*zoom
-      shot={view,origin,scale,width:w,height:h}
+      shot={view,origin,scale:(near && pivot ? Math.min(w/9,h/5.2,112) : fullScale)*zoom,width:w,height:h}
+      if (turn) shot=turn.frame(elapsed,shot)
+      const turning=turn && elapsed<turn.aligned
       shown=move ? rotated(parts,move,amount) : joining ? assemble(parts,joining,amount) : parts
-      paint.draw(shown,shot,joint)
+      paint.draw(shown,shot,turning ? 0 : joint)
+      // The overlay stays empty until the new seam comes into view.
+      if (turning && elapsed>0) return
+      ctx.clearRect(0,0,w,h)
+      if (turning) return
+      const {scale}=shot
       const {project}=projection(shot)
       if (joint) hits=shown.slice(1).map((_,k)=>project(hinge(shown,k+1).pivot))
-      ctx.clearRect(0,0,w,h)
       if (!joint || !pivot) return
       const middle=project(pivot)
       const previous=latest.current.previous
-      if (previous && previous!==joint) {
+      if (!turn && previous && previous!==joint) {
         const p=hits[previous-1]
         if (Math.hypot(p.x-middle.x,p.y-middle.y)>Math.max(17,scale*.44)){
           ctx.beginPath();ctx.arc(p.x,p.y,7,0,Math.PI*2)
@@ -102,7 +112,7 @@ export function Stage(props: StageProps) {
       ctx.beginPath();ctx.arc(middle.x,middle.y,clamp(scale*.075,4,7),0,Math.PI*2)
       ctx.fillStyle='#fff';ctx.fill()
       ctx.lineWidth=2;ctx.strokeStyle='#075f54';ctx.stroke()
-      if (!latest.current.editor && (!move || !near && scale < 24)) return
+      if (turn || !latest.current.editor && (!move || !near && scale < 24)) return
       // A short leader from the fixed side to the hold label.
       const tag=project(gripPoint(parts,joint))
       const labelX=clamp(tag.x-26,36,w-36)
@@ -151,7 +161,26 @@ export function Stage(props: StageProps) {
     function stop(){
       cancelAnimationFrame(raf)
       clearTimeout(timer)
-      running=false
+      running=waitForRelease=false
+      if (turn) {
+        turn=undefined
+        if (!disposed) latest.current.onOrient?.(false)
+      }
+    }
+    function orient(path:NonNullable<typeof turn>){
+      turn=path
+      elapsed=amount=0
+      running=true
+      latest.current.onOrient?.(true)
+      redraw()
+      const start=performance.now()
+      function tick(now:number){
+        elapsed=Math.max(0,now-start)
+        if (elapsed>=path.duration) { play();return }
+        redraw()
+        raf=requestAnimationFrame(tick)
+      }
+      raf=requestAnimationFrame(tick)
     }
     function play(){
       if ((!move && !joining) || disposed || document.hidden || latest.current.still) return
@@ -178,11 +207,16 @@ export function Stage(props: StageProps) {
       view=preset;zoom=1
       setAdjusted(false)
       latest.current.onView?.(view)
-      redraw()
+      if (turn) play()
+      else redraw()
     }
     function load(){
-      stop()
       const p=latest.current
+      const changing=step!==undefined && p.step!==undefined && p.step!==step
+      const sequential=p.step!==undefined && step===p.step-1
+      const wasSetup=!move && !joining
+      step=p.step
+      stop()
       parts=shape(p.pose,p.pair)
       joining=p.joining ? p.pair : undefined
       move=p.move
@@ -193,13 +227,16 @@ export function Stage(props: StageProps) {
       if (!holdView) {view=preset;zoom=1}
       if (move && !p.editor) p.onView?.(view)
       if (!joint) near=false
-      else if (move && !p.editor && !near && !sample.length) near=true
+      else if (move && !p.editor && wasSetup) near=true
       setClose(near)
       sample=parts.flatMap(vertices)
+      const path=changing && shot && move && !p.still && !document.hidden && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? reorient(shot,preset,sample.slice(),sequential) : undefined
       if (move) for (const t of [.25,.5,.75,1]) sample.push(...rotated(parts,move,t).flatMap(vertices))
       if (joining) sample.push(...assemble(parts,joining,0).flatMap(vertices))
       amount=1
-      if ((move || joining) && !p.still) play()
+      if (path) orient(path)
+      else if ((move || joining) && !p.still) play()
       else redraw()
     }
     const changeLoop=()=>{
@@ -232,6 +269,15 @@ export function Stage(props: StageProps) {
       top.setPointerCapture(e.pointerId)
       fingers.set(e.pointerId,positions(e))
     }
+    function interrupt(){
+      if (!turn) return
+      view=shot.view
+      stop()
+      latest.current.onView?.(view)
+      // Let the child choose the angle before the hinge starts moving.
+      if (fingers.size) running=waitForRelease=true
+      else play()
+    }
     function motion(e: PointerEvent){
       const prev=fingers.get(e.pointerId)
       if(!prev)return
@@ -240,6 +286,7 @@ export function Stage(props: StageProps) {
         const dx=now.x-prev.x,dy=now.y-prev.y
         drag+=Math.abs(dx)+Math.abs(dy)
         if(drag>4){
+          interrupt()
           const q=orientation(view)
           q.multiply(new Quaternion().setFromAxisAngle(axisY,-dx*.009))
           q.multiply(new Quaternion().setFromAxisAngle(axisX,-dy*.009))
@@ -247,6 +294,7 @@ export function Stage(props: StageProps) {
           latest.current.onView?.(view)
         }
       }else{
+        interrupt()
         const other=Array.from(fingers.values()).find(p=>p!==prev)!
         zoom=clamp(zoom*now.distanceTo(other)/Math.max(1,prev.distanceTo(other)),.5,4)
       }
@@ -255,7 +303,9 @@ export function Stage(props: StageProps) {
       redraw()
     }
     function up(e: PointerEvent) {
-      if (!fingers.delete(e.pointerId) || e.type!=='pointerup' || drag>7 || !latest.current.onPick || running) return
+      if (!fingers.delete(e.pointerId)) return
+      if (waitForRelease && !fingers.size) { play();return }
+      if (e.type!=='pointerup' || drag>7 || !latest.current.onPick || running) return
       if (performance.now()-pressed>900) return
       const pos=positions(e)
       const nearest=hits.map((p,i)=>({i:i+1,d:Math.hypot(p.x-pos.x,p.y-pos.y),z:p.z}))
@@ -264,6 +314,7 @@ export function Stage(props: StageProps) {
     }
     function wheel(e:WheelEvent){
       e.preventDefault()
+      interrupt()
       zoom=clamp(zoom*Math.exp(-e.deltaY*.002),.5,4)
       if (latest.current.pair) setAdjusted(true)
       redraw()
@@ -312,7 +363,7 @@ export function Stage(props: StageProps) {
       paint.dispose()
     }
   },[])
-  useLayoutEffect(()=>control.current?.load(),[props.pose.join(''),props.pair,props.joining,props.move?.join(','),props.selected,props.replay,props.view?.join(','),props.tiltFlat])
+  useLayoutEffect(()=>control.current?.load(),[props.step,props.pose.join(''),props.pair,props.joining,props.move?.join(','),props.selected,props.replay,props.view?.join(','),props.tiltFlat])
   useLayoutEffect(()=>control.current?.loop(),[props.loop])
   useLayoutEffect(()=>control.current?.pause(),[props.still])
   const canZoom=!!props.move || !!props.selected

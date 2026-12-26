@@ -1,0 +1,70 @@
+import { Quaternion, Vector3 } from 'three'
+import { bounds, orientation, toView } from '../model/view.ts'
+import type { View } from '../model/view.ts'
+import type { Shot } from './draw.ts'
+
+const ease = (t:number) => t*t*(3-2*t)
+
+// Blend the two screen projections at a fixed angle. Interpolating the
+// world-space centres directly would swing a distant joint off the screen.
+function zoom(a:Shot, b:Shot, t:number):Shot {
+  const scale=a.scale+(b.scale-a.scale)*t
+  return {...b, scale, origin:a.origin.clone().lerp(b.origin,t*b.scale/scale)}
+}
+
+// The ruler stays rigid throughout this sequence. Only once both the
+// turn and the approach have finished may the lesson advance the hinge.
+export function reorient(from:Shot, target:View, points:Vector3[], continuous:boolean) {
+  const start=orientation(from.view), end=orientation(target)
+  const angle=start.angleTo(end)
+  if (angle<.01) return
+  const delta=start.clone().invert().multiply(end)
+  const axis=new Vector3(delta.x,delta.y,delta.z).normalize()
+  if (delta.w<0) axis.negate()
+
+  // Near a half turn either direction is possible. Prefer the arc that
+  // keeps a long tail visible instead of pointing it straight at the eye.
+  function sweep(arc:number) {
+    const at=(t:number)=>toView(start.clone().multiply(new Quaternion().setFromAxisAngle(axis,arc*t)))
+    let width=0, height=0, shortest=Infinity
+    for (let i=0;i<=16;i++) {
+      const b=bounds(points,at(i/16))
+      width=Math.max(width,b.width)
+      height=Math.max(height,b.height)
+      shortest=Math.min(shortest,Math.hypot(b.width,b.height))
+    }
+    return {at,width,height,shortest,arc}
+  }
+  let path=sweep(angle)
+  if (angle>=Math.PI*8/9) {
+    const other=sweep(angle-2*Math.PI)
+    if (other.shortest>path.shortest*1.1) path=other
+  }
+
+  // Fix the scale for the entire arc, with space for the corner buttons.
+  // Check the current frame as well in case an extremum fell between samples.
+  function fit(shot:Shot, width=path.width, height=path.height) {
+    const margin=Math.min(60,shot.height*.18)
+    return Math.max(.1,Math.min((shot.width-56)/Math.max(path.width,width),
+      (shot.height-2*margin)/Math.max(path.height,height)))
+  }
+  const {center,normal}=bounds(points,from.view)
+  const offset=center.sub(from.origin).cross(normal).length()*from.scale
+  const pullBack=continuous && (offset>1 || Math.abs(from.scale-fit(from))>.001) ? 420 : 0
+  const turn=550+Math.round(Math.abs(path.arc)/Math.PI*1350)
+  const aligned=pullBack+turn
+  const approach=aligned+180
+  const duration=approach+420
+
+  function frame(ms:number, dest:Shot):Shot {
+    if (ms>=duration) return dest
+    const t=Math.max(0,Math.min(1,(ms-pullBack)/turn))
+    const view=t===0 ? from.view : t===1 ? target : path.at(ease(t))
+    const b=bounds(points,view)
+    const full={...dest,view,origin:b.center,scale:fit(dest,b.width,b.height)}
+    if (ms<pullBack) return zoom(from,full,ease(ms/pullBack))
+    if (ms>approach) return zoom(full,dest,ease((ms-approach)/(duration-approach)))
+    return full
+  }
+  return {frame, duration, pullBack, aligned}
+}

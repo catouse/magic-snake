@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
-import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Eye, Lightbulb, ListOrdered, Pause, Play, Repeat, RotateCcw, RotateCw, ScanLine } from 'lucide-preact'
+import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Eye, Lightbulb, ListOrdered, Pause, Play, Repeat, Rotate3D, RotateCcw, RotateCw, ScanLine } from 'lucide-preact'
 import type { Model } from '../data/catalog.ts'
 import type { Progress } from '../storage.ts'
 import { geometry, locate, SHORT_COUNT } from '../model/snake.ts'
@@ -82,7 +82,7 @@ function CountSeams({pose,joint,previous,close,replay}:{
   </Dialog>
 }
 
-function Instruction({ pose, move, previous, count, reverse }: { pose:Pose, move: Move, previous?: Move, count?:()=>void, reverse?:boolean }) {
+function Instruction({ pose, move, previous, count, reverse, orienting }: { pose:Pose, move: Move, previous?: Move, count?:()=>void, reverse?:boolean, orienting?:boolean }) {
   const [j,d]=move
   const guide=guideText(pose,j,previous?.[0])
   const {start}=locate(j,previous?.[0],pose)
@@ -90,11 +90,11 @@ function Instruction({ pose, move, previous, count, reverse }: { pose:Pose, move
     {count && j!==previous?.[0] ?
       <button class="guide" onClick={count} aria-label="数一数">{guide}<ScanLine size={20}/></button> :
       <div>{guide}</div>}
-    <div class="action-copy">
+    {orienting ? <div class="action-copy" role="status"><Rotate3D/>先转整把魔尺</div> : <div class="action-copy">
       <PieceName i={j-1}/>握住
       <span class="divider"/>
       <PieceName i={j}/>{(d>0)!==!!reverse?<RotateCcw/>:<RotateCw/>}{Math.abs(d)===2?'转半圈':'转一格'}
-    </div>
+    </div>}
     {!count && start>0 && start<=pose.length && start!==previous?.[0] && <Locator joint={j} previous={start} count={pose.length+1}/>}
   </div>
 }
@@ -116,6 +116,7 @@ export function Lesson({ model, progress, change, finish, back }: LessonProps) {
   const [compare,setCompare]=useState(false)
   const [counting,setCounting]=useState(false)
   const [reverse,setReverse]=useState(false)
+  const [orienting,setOrienting]=useState(false)
   const [hint,setHint]=useState(0)
   const clue=sequence[hint]
   const hintView=useMemo(()=>clue.view??bestView(clue.pose),[clue])
@@ -133,6 +134,7 @@ export function Lesson({ model, progress, change, finish, back }: LessonProps) {
     setSteps(false)
     setHint(0)
     setReverse(false)
+    setOrienting(false)
     setReplay(x=>x+1)
     change({id:model.id,step:n,mode:'learn'})
   }
@@ -177,43 +179,38 @@ export function Lesson({ model, progress, change, finish, back }: LessonProps) {
         <button class="secondary" onClick={()=>jump(hint||step)}><Play/>跟着拼</button>
         <button class="primary" onClick={finish}><Check/>我拼好啦</button>
       </footer>
-    </>: ready ? <>
-      <div class="setup-copy">
+    </>:<>
+      {ready && <div class="setup-copy">
         <h2>{short?'放好长尺，换 24 段短尺':pair?'先把 36 段长尺摆直':'先把魔尺摆直'}</h2>
         <p>三角面朝上，深蓝头放左边</p>
-      </div>
-      <div class="start-stage">
-        <Stage key="start" pose={pose} label="魔尺摆直"/>
-        <div class="ends"><PieceName i={0}/><PieceName i={size-1}/></div>
-        {short && <button class="peek" onClick={()=>setCompare(true)}>
+      </div>}
+      <div class={orienting?'start-stage orienting':'start-stage'}>
+        <Stage key={joining?'join':size} step={step} pose={move?before.pose:pose} pair={joining} joining={!!joining}
+          view={joining && (joining.joinView??model.view)} move={move} previous={anchor} replay={replay} loop={loop}
+          still={steps || compare || counting} onOrient={setOrienting} onView={v=>axis && setReverse(axis.dot(basis(v).normal)<0)}
+          label={ready?'魔尺摆直':model.name+'第 '+step+' 步'}/>
+        {ready && <div class="ends"><PieceName i={0}/><PieceName i={size-1}/></div>}
+        {ready && short && <button class="peek" onClick={()=>setCompare(true)}>
           <CanvasArt pose={before.pose} view={before.view!}/>对照长尺
         </button>}
-      </div>
-      <footer class="playbar setup">
-        {short ? <button class="secondary" onClick={()=>jump(step-1)}><ChevronLeft/>上一步</button> :
-          <button class="secondary" onClick={challenge}><Eye/>看图挑战</button>}
-        <button class="primary" onClick={()=>jump(step+1)}>摆好啦<ChevronRight/></button>
-      </footer>
-    </>:<>
-      <div class="start-stage">
-        <Stage key={joining?'join':'learn'} pose={joining?pose:before.pose} pair={joining} joining={!!joining}
-          view={joining && (joining.joinView??model.view)} move={move} previous={anchor} replay={replay} loop={loop}
-          still={steps || compare || counting} onView={v=>axis && setReverse(axis.dot(basis(v).normal)<0)}
-          label={model.name+'第 '+step+' 步'}/>
-        {!joining && peek}
+        {move && peek}
       </div>
       {move && <div class="locator-band">
-        <Instruction pose={before.pose} move={move} previous={before.move} reverse={reverse} count={()=>setCounting(true)}/>
+        <Instruction pose={before.pose} move={move} previous={before.move} reverse={reverse} orienting={orienting} count={()=>setCounting(true)}/>
         <Locator joint={move[0]} previous={anchor} count={size}/>
       </div>}
       {joining && <div class="join-copy"><p>{joining.instruction}</p>{peek}</div>}
-      <footer class="playbar">
+      {ready ? <footer class="playbar setup">
+        {short ? <button class="secondary" onClick={()=>jump(step-1)}><ChevronLeft/>上一步</button> :
+          <button class="secondary" onClick={challenge}><Eye/>看图挑战</button>}
+        <button class="primary" onClick={()=>jump(step+1)}>摆好啦<ChevronRight/></button>
+      </footer> : <footer class="playbar">
         <button class="secondary" onClick={()=>jump(step-1)}><ChevronLeft/>上一步</button>
         <button class="secondary" onClick={()=>{setReverse(false);setReplay(x=>x+1)}}><RotateCcw/>重播</button>
         <button class="primary" onClick={step===count?finish:()=>jump(step+1)}>
           {step===count?<><Check/>我拼好啦</>:<>{pair && step===model.moves.length?'换短尺':step===count-1 && pair?'合起来':'下一步'}<ChevronRight/></>}
         </button>
-      </footer>
+      </footer>}
     </>}
     {steps && <Steps model={model} sequence={sequence} step={step} select={jump} close={()=>setSteps(false)}/>}
     {counting && move && <CountSeams pose={before.pose} joint={move[0]} previous={previous}
