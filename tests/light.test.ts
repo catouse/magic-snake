@@ -25,6 +25,20 @@ test('only a foreground fold over a working piece becomes see-through',()=>{
   assert.ok(lighting(parts,right,up,eye).opacity.every(a=>a>.85))
 })
 
+test('off-axis faces and transparent folds follow the line to the camera',()=>{
+  const parts=geometry(straight(4))
+  const blocker=parts[3], moving=parts[1]
+  blocker.center.copy(moving.center).add(new V(1,0,4))
+  blocker.enter=moving.enter
+  blocker.leave=moving.leave
+  const sample=(x:number)=>lighting(parts,right,up,eye,1,new V(x,1,12)).opacity[3]
+  assert.ok(sample(0)>.85 && sample(3)<.35 && sample(6)>.85)
+  // The blue end cap can be seen from the left even though its plane
+  // is parallel to the optical axis.
+  const cap=(x:number)=>surfaces(parts,eye,0,new V(x,0,12)).some(f=>f.i===0 && f.normal.x===-1)
+  assert.ok(cap(-3) && !cap(3))
+})
+
 test('a face brightens when tilted toward the light and darkens inside a fold',()=>{
   const parts=geometry(straight(2))
   const face=surfaces(parts,eye).find(f=>f.i===0)!

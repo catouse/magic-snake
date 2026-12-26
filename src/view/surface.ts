@@ -13,12 +13,13 @@ export type Face = {
 }
 
 // Atlas columns contain the triangular side, the long face and the joint cap.
-export function surfaces(parts: Piece[], normal: V, fixed = 0) {
+export function surfaces(parts: Piece[], normal: V, fixed = 0, eye?: V) {
   const result: Face[] = []
+  const facing=(n:V,p:V)=>eye ? n.dot(eye)-n.dot(p)>.0001 : n.dot(normal)>.0001
   parts.forEach((part, i) => {
     const depth = part.center.dot(normal) + .0001 * (part.leave.dot(normal) - part.enter.dot(normal))
     for (const { n, side, points } of faces(part)) {
-      if (n.dot(normal) < 0.0001) continue
+      if (!facing(n,points[0])) continue
       // In an assembly the 36th and 37th pieces belong to different rulers.
       const inner = side === 3 && i > 0 && i !== COUNT ||
         side === 4 && i < parts.length - 1 && i+1 !== COUNT
@@ -42,11 +43,12 @@ export function surfaces(parts: Piece[], normal: V, fixed = 0) {
       const depth = (base.dot(normal) + end.dot(normal)) / 2
       for (let k = 0; k < 8; k++) {
         const n = rim(k+.5).normalize()
-        if (n.dot(normal) < .0001) continue
         const a = rim(k), b = rim(k+1)
+        const start=base.clone().add(a)
+        if (!facing(n,start)) continue
         result.push({
           i: fixed-1, normal: n, depth, inner: true, tri: false,
-          points: [base.clone().add(a), base.clone().add(b), end.clone().add(b), end.clone().add(a)],
+          points: [start, base.clone().add(b), end.clone().add(b), end.clone().add(a)],
           sx: GAP + 2*COLUMN, sy: GAP + (fixed-1)%6*ROW, w: TILE, h: TILE
         })
       }

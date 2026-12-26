@@ -1,7 +1,7 @@
 import { Vector3 as V } from 'three'
-import { geometry, hinge, locate, rotated } from './snake.ts'
+import { geometry, hinge, locate, rotated, vertices } from './snake.ts'
 import type { Move, Piece, Pose } from './snake.ts'
-import { basis, bestView, START_VIEW } from './view.ts'
+import { basis, bestView, cameraDistance, framing, START_VIEW } from './view.ts'
 import type { View } from './view.ts'
 
 export function gripPoint(parts: Piece[], j: number) {
@@ -46,39 +46,50 @@ export function countView(pose: Pose, j: number, previous?: number): View {
   const { start, distance, direction } = locate(j,previous,pose)
   if (!distance) return initial
   const parts = geometry(pose)
+  const points=parts.flatMap(vertices), lens=cameraDistance(points)
   const path: { k: number, p: V }[] = []
   for (let i=0; i<=distance; i++) {
     const k = start + i*direction
     if (k && k < parts.length) path.push({ k, p: hinge(parts,k).pivot })
   }
-  function score(eye: V) {
+  function score(view:View, normal:V) {
     let cost = 0
-    for (let i=0; i<path.length; i++) {
-      const {k,p} = path[i]
-      if (obscured(parts,k,p,eye)) cost += k === j ? 10000 : 100
-      for (let h=0; h<i; h++) {
-        const gap = p.clone().sub(path[h].p).cross(eye).length()
-        cost += Math.max(0,.44-gap)*16
+    const {center}=framing(points,view,lens)
+    const eye=center.clone().addScaledVector(normal,lens)
+    const marks:V[]=[]
+    for (const {k,p} of path) {
+      if (obscured(parts,k,p,eye.clone().sub(p).normalize())) cost += k === j ? 10000 : 100
+      const mark=p.clone().sub(center)
+      const z=mark.dot(normal)
+      mark.addScaledVector(normal,-z).multiplyScalar(lens/(lens-z))
+      for (const prev of marks) {
+        const gap=mark.distanceTo(prev)
+        cost+=gap<.24 ? 100 : Math.max(0,.44-gap)*16
       }
+      marks.push(mark)
     }
     return cost
   }
   const { normal, right } = basis(initial)
-  let cost = score(normal), best = initial
+  let cost = score(initial,normal), best = initial
   if (!cost) return initial
-  const samples = 128
-  for (let i=0; i<samples; i++) {
-    const z = 1-(2*i+1)/samples, a = i*Math.PI*(3-Math.sqrt(5))
-    const s = Math.sqrt(1-z*z)
-    const eye = new V(s*Math.cos(a),s*Math.sin(a),z)
-    const loss = 1-eye.dot(normal) + Math.abs(eye.dot(right))
-    if (loss >= cost) continue
-    const next = score(eye)+loss
-    if (next >= cost) continue
-    const r = right.clone().addScaledVector(eye,-eye.dot(right)).normalize()
-    const u = new V().crossVectors(eye,r)
-    cost = next
-    best = [r.x,r.y,r.z,u.x,u.y,u.z]
+  // Refine only if a marker is still hidden or too close to another one.
+  for (const samples of [128,2048]) {
+    for (let i=0; i<samples; i++) {
+      const z = 1-(2*i+1)/samples, a = i*Math.PI*(3-Math.sqrt(5))
+      const s = Math.sqrt(1-z*z)
+      const eye = new V(s*Math.cos(a),s*Math.sin(a),z)
+      const loss = 1-eye.dot(normal) + Math.abs(eye.dot(right))
+      if (loss >= cost) continue
+      const r = right.clone().addScaledVector(eye,-eye.dot(right)).normalize()
+      const u = new V().crossVectors(eye,r)
+      const candidate:View=[r.x,r.y,r.z,u.x,u.y,u.z]
+      const next = score(candidate,eye)+loss
+      if (next >= cost) continue
+      cost = next
+      best = candidate
+    }
+    if (cost<100) break
   }
   return best
 }
@@ -89,6 +100,7 @@ export function turnView(parts: Piece[], move: Move): View {
   const j = move[0]
   const { axis, pivot } = hinge(parts, j)
   const grip = gripPoint(parts, j)
+  const points=parts.flatMap(vertices), lens=cameraDistance(points)
   const { enter, leave } = parts[j - 1]
   const face = new V().crossVectors(enter, leave).multiplyScalar(j % 2 ? 1 : -1)
   const tangent = enter.clone().add(leave).normalize()
@@ -107,16 +119,25 @@ export function turnView(parts: Piece[], move: Move): View {
       // Prefer triangular faces, with the held side at screen left.
       let score = Math.abs(angle) * .45 + Math.abs(Math.abs(tilt) - .48) + (tilt < 0 ? 2 : 0)
       score += Math.max(0, .33 - axis.dot(r)) * 9 + Math.abs(n.dot(enter)) * 1.1
+      if (score>=cost) continue
+      const eye=pivot.clone().addScaledVector(n,lens)
+      const holdRay=eye.clone().sub(grip).normalize()
       for (const { shape, tip, t } of checks) {
         if (score >= cost) break
         if (obscured(shape, j, pivot, n)) score += t === 0 ? 10000 : t === 1 ? 1800 : 80
-        if (obscured(shape, j, grip, n)) score += t === 0 || t === 1 ? 220 : 18
-        if (obscured(shape, j, tip, n)) score += t === 0 || t === 1 ? 34 : 15
+        if (obscured(shape, j, grip, n) || obscured(shape, j, grip, holdRay)) score += t === 0 || t === 1 ? 220 : 18
+        if (obscured(shape, j, tip, n) || obscured(shape, j, tip, eye.clone().sub(tip).normalize()))
+          score += t === 0 || t === 1 ? 34 : 15
       }
       if (score >= cost) continue
       const u = new V().crossVectors(n, r)
+      const candidate:View=[r.x,r.y,r.z,u.x,u.y,u.z]
+      // At the alignment stop the camera is aimed at the whole ruler.
+      const wide=framing(points,candidate,lens).center.addScaledVector(n,lens)
+      if (obscured(parts,j,pivot,wide.sub(pivot).normalize())) score+=12
+      if (score>=cost) continue
       cost = score
-      best = [r.x, r.y, r.z, u.x, u.y, u.z]
+      best = candidate
       if (cost === 0) return best
     }
   }

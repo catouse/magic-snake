@@ -4,7 +4,7 @@ import { playable } from '../src/data/catalog.ts'
 import { turnView } from '../src/model/guide.ts'
 import { lessonSteps } from '../src/model/lesson.ts'
 import { geometry, hinge, vertices } from '../src/model/snake.ts'
-import { bounds, orientation, START_VIEW } from '../src/model/view.ts'
+import { cameraDistance, framing, orientation, START_VIEW } from '../src/model/view.ts'
 import { projection } from '../src/view/draw.ts'
 import { reorient } from '../src/view/reorient.ts'
 
@@ -14,8 +14,8 @@ test('pull back from the last seam, rotate the rigid ruler, then approach the ne
   const steps=lessonSteps(playable.find(m=>m.card===1)!)
   const view=turnView(geometry(steps[0].pose),steps[1].move!)
   const parts=geometry(steps[1].pose), points=parts.flatMap(vertices)
-  const from={...landscape,view,origin:hinge(parts,steps[1].move![0]).pivot,scale:94}
-  const dest={...landscape,view:turnView(parts,steps[2].move!),origin:hinge(parts,steps[2].move![0]).pivot,scale:83}
+  const from={...landscape,view,distance:42,origin:hinge(parts,steps[1].move![0]).pivot,scale:94}
+  const dest={...landscape,view:turnView(parts,steps[2].move!),distance:cameraDistance(points),origin:hinge(parts,steps[2].move![0]).pivot,scale:83}
   const path=reorient(from,dest.view,points,true)!
   assert.ok(path.pullBack>0 && path.aligned<path.duration)
   assert.deepEqual(path.frame(0,dest),from)
@@ -29,7 +29,7 @@ test('pull back from the last seam, rotate the rigid ruler, then approach the ne
   assert.deepEqual(pan.frame(0,dest),offset)
   const aligned=path.frame(path.aligned,dest)
   assert.equal(aligned.view,dest.view)
-  assert.ok(bounds(points,aligned.view).width*aligned.scale>1000,'the child needs a full-size ruler after the vertical sweep')
+  assert.ok(framing(points,aligned.view,aligned.distance).width*aligned.scale>1000,'the child needs a full-size ruler after the vertical sweep')
   assert.deepEqual(path.frame(path.aligned+100,dest),aligned)
   assert.equal(path.frame(path.aligned,dest,1.5).scale,aligned.scale*1.5)
   assert.equal(path.frame(path.aligned,{...dest,view}).view,view,'inspect the ruler while waiting')
@@ -49,7 +49,7 @@ test('all guided rotations keep the whole starting pose in frame in both orienta
       if (!move) {view=START_VIEW;continue}
       const parts=geometry(steps[i-1].pose), points=parts.flatMap(vertices)
       const target=turnView(parts,move)
-      const from={...landscape,view,origin:parts[0].center,scale:90}
+      const from={...landscape,view,distance:cameraDistance(points),origin:parts[0].center,scale:90}
       const path=reorient(from,target,points,true)
       const label=model.name+' '+i
       assert.equal(!!path,orientation(view).angleTo(orientation(target))>.01,label)
@@ -63,10 +63,16 @@ test('all guided rotations keep the whole starting pose in frame in both orienta
           const q=orientation(shot.view)
           assert.ok(prev.angleTo(q)<.23,label+' discontinuous rotation')
           prev=q
-          const b=bounds(points,shot.view)
-          assert.ok(b.center.distanceTo(shot.origin)<1e-6,label)
-          assert.ok(b.width*shot.scale<=size.width-51 && b.height*shot.scale<=size.height-119,label)
-          if (model.card===11 && i===6) assert.ok(Math.hypot(b.width,b.height)*shot.scale>220,'dinosaur tail seen end-on')
+          const {project}=projection(shot)
+          let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity
+          for (const p of points) {
+            const {x,y,z}=project(p)
+            assert.ok(shot.distance-z>1 && shot.distance-z<250,label)
+            left=Math.min(left,x);right=Math.max(right,x)
+            top=Math.min(top,y);bottom=Math.max(bottom,y)
+          }
+          assert.ok(left>=27 && right<=size.width-27 && top>=59 && bottom<=size.height-59,label)
+          if (model.card===11 && i===6) assert.ok(Math.hypot(right-left,bottom-top)>220,'dinosaur tail seen end-on')
         }
         assert.ok(prev.angleTo(orientation(target))<1e-6,label)
       }

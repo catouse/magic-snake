@@ -6,7 +6,7 @@ import { assemble, shape } from '../model/pair.ts'
 import type { Pair } from '../model/pair.ts'
 import type { Move, Piece, Pose } from '../model/snake.ts'
 import { gripPoint, turnView } from '../model/guide.ts'
-import { bounds, displayView, orientation, START_VIEW, toView } from '../model/view.ts'
+import { cameraDistance, displayView, framing, orientation, START_VIEW, toView } from '../model/view.ts'
 import type { View } from '../model/view.ts'
 import { atlas, painter, projection } from './draw.ts'
 import type { Shot } from './draw.ts'
@@ -62,6 +62,7 @@ export function Stage(props: StageProps) {
     let sample: V[]=[]
     let joint=0, move: Move|undefined, view: View=START_VIEW, preset: View=START_VIEW
     let near=close, zoom=1, shot: Shot
+    let distance=0, initial:ReturnType<typeof framing>
     let step: number|undefined, turn: ReturnType<typeof reorient>
     let phase:Phase='idle', elapsed=0, last=0, duration=0, amount=0
     let waitForRelease=false, contextLost=false
@@ -71,11 +72,17 @@ export function Stage(props: StageProps) {
     let drag=0, pressed=0
     const redraw=()=>{
       if (disposed || !parts.length || !w || !h) return
-      const full=bounds(sample,view)
-      const fullScale=Math.max(.1,Math.min((w-56)/full.width,(h-46)/full.height))
       const pivot=joint?hinge(parts,joint).pivot:null
-      const origin=near && pivot ? pivot : full.center
-      shot={view,origin,scale:(near && pivot ? Math.min(w/9,h/5.2,112) : fullScale)*zoom,width:w,height:h}
+      if (near && pivot) {
+        shot={view,origin:pivot,distance,scale:Math.min(w/9,h/5.2,112)*zoom,width:w,height:h}
+      } else {
+        // Orbit at the original magnification. Pull back only to avoid
+        // clipping, never zoom in just because the ruler points at us.
+        const full=view===preset ? initial : framing(sample,view,distance)
+        const scale=Math.max(.1,Math.min((w-56)/Math.max(full.width,initial.width),
+          (h-46)/Math.max(full.height,initial.height)))
+        shot={view,origin:full.center,distance,scale:scale*zoom,width:w,height:h}
+      }
       if (turn) shot=turn.frame(elapsed,shot,zoom)
       const turning=phase==='turning'
       shown=move ? rotated(parts,move,amount) : joining ? assemble(parts,joining,amount) : parts
@@ -250,16 +257,18 @@ export function Stage(props: StageProps) {
       const holdView=(p.editor || p.selected && p.view) && !!sample.length
       preset=p.view ?? (move && !p.editor ? turnView(parts,move) : START_VIEW)
       if (p.tiltFlat) preset=displayView(parts,preset)
-      if (!holdView) {view=preset;zoom=1}
+      if (!holdView) {view=preset;zoom=1;setAdjusted(false)}
       if (move && !p.editor) p.onView?.(view)
       if (!joint) near=false
       else if (move && !p.editor && wasSetup) near=true
       setClose(near)
       sample=parts.flatMap(vertices)
+      distance=cameraDistance(sample)
       turn=changing && shot && move && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-        ? reorient(shot,preset,sample.slice(),sequential) : repeat
+        ? reorient(shot,preset,sample.slice(),sequential,distance) : repeat
       if (move) for (const t of [.25,.5,.75,1]) sample.push(...rotated(parts,move,t).flatMap(vertices))
       if (joining) sample.push(...assemble(parts,joining,0).flatMap(vertices))
+      initial=framing(sample,preset,distance)
       if (turn) {
         elapsed=amount=0
         setPhase('turning')
@@ -320,7 +329,7 @@ export function Stage(props: StageProps) {
         zoom=clamp(zoom*now.distanceTo(other)/Math.max(1,prev.distanceTo(other)),.5,4)
       }
       fingers.set(e.pointerId,now)
-      if (latest.current.pair && drag>4) setAdjusted(true)
+      if (drag>4 && (latest.current.pair || !joint)) setAdjusted(true)
       redraw()
     }
     function up(e: PointerEvent) {
@@ -337,7 +346,7 @@ export function Stage(props: StageProps) {
       e.preventDefault()
       interrupt()
       zoom=clamp(zoom*Math.exp(-e.deltaY*.002),.5,4)
-      if (latest.current.pair) setAdjusted(true)
+      if (latest.current.pair || !joint) setAdjusted(true)
       redraw()
     }
     function visibility(){
@@ -391,7 +400,7 @@ export function Stage(props: StageProps) {
   useLayoutEffect(()=>control.current?.loop(),[props.loop])
   useLayoutEffect(()=>control.current?.sync(),[props.paused,props.speed])
   const canZoom=!!props.move || !!props.selected
-  return <div class="stage" ref={host}>
+  return <div class="stage" ref={host} data-adjusted={adjusted || undefined}>
     <canvas ref={model} aria-hidden="true" />
     <canvas ref={overlay} role="img" aria-label={props.label+'，拖动旋转，双指缩放'} />
     <div class="view-tools">

@@ -9,6 +9,7 @@ import { surfaces } from './surface.ts'
 export interface Shot {
   view: View
   origin: V
+  distance: number
   scale: number
   width: number
   height: number
@@ -16,11 +17,16 @@ export interface Shot {
 
 export function projection(shot: Shot) {
   const b = basis(shot.view)
-  const { scale, origin, width, height } = shot
-  const dx = width/2 - origin.dot(b.right)*scale
-  const dy = height/2 + origin.dot(b.up)*scale
-  const project = (p: V) => new V(dx+p.dot(b.right)*scale, dy-p.dot(b.up)*scale, p.dot(b.normal))
-  return { ...b, project }
+  const { scale, origin, distance, width, height } = shot
+  const eye=Number.isFinite(distance) ? origin.clone().addScaledVector(b.normal,distance) : undefined
+  const delta=new V()
+  const project = (p: V) => {
+    delta.subVectors(p,origin)
+    const z=delta.dot(b.normal)
+    const k=scale/(1-z/distance)
+    return new V(width/2+delta.dot(b.right)*k, height/2-delta.dot(b.up)*k, z)
+  }
+  return { ...b, project, eye }
 }
 
 let artwork: HTMLImageElement
@@ -34,37 +40,46 @@ export function atlas() {
 
 export function snapshot(ctx: CanvasRenderingContext2D, parts: Piece[], shot: Shot, joint=0) {
   const art = atlas()
-  const { right, up, normal, project } = projection(shot)
-  const { opacity, shade } = lighting(parts,right,up,normal,joint)
+  const { right, up, normal, project, eye } = projection(shot)
+  const { opacity, shade } = lighting(parts,right,up,normal,joint,eye)
   const ratio = ctx.canvas.width/shot.width
   ctx.resetTransform()
   ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height)
-  for (const f of surfaces(parts,normal,joint)) {
+  for (const f of surfaces(parts,normal,joint,eye)) {
     const pts = f.points.map(project)
-    const [a, b] = pts, d = pts.at(-1)!
-    ctx.save()
-    ctx.scale(ratio,ratio)
-    ctx.transform((b.x-a.x)/f.w,(b.y-a.y)/f.w,(d.x-a.x)/f.h,(d.y-a.y)/f.h,a.x,a.y)
-    ctx.beginPath()
-    ctx.moveTo(0,0); ctx.lineTo(f.w,0)
-    if (!f.tri) ctx.lineTo(f.w,f.h)
-    ctx.lineTo(0,f.h); ctx.closePath()
-    ctx.clip()
-    ctx.globalAlpha = opacity[f.i]
-    // Replace the clipped area to avoid showing seams from a hidden layer.
-    // Only the translucent pieces covering the working joint blend over it.
-    if (opacity[f.i]>=FIXED_OPACITY) ctx.globalCompositeOperation='copy'
-    if (art.naturalWidth && !f.inner) ctx.drawImage(art,f.sx,f.sy,f.w,f.h,0,0,f.w,f.h)
-    else {
-      ctx.fillStyle = color(f.i)
-      ctx.fill()
-    }
     const value=shade(f)
-    ctx.globalCompositeOperation='source-over'
-    ctx.fillStyle = value > 1 ? '#fff' : '#071530'
-    ctx.globalAlpha *= Math.abs(1-value)
-    ctx.fill()
-    ctx.restore()
+    // A projected rectangle is no longer a parallelogram. Map both
+    // triangles to their actual corners on the 2D fallback canvas.
+    const split=eye && !f.tri && art.naturalWidth && !f.inner
+    const replace=opacity[f.i]>=FIXED_OPACITY
+    for (let i=0;i<(split?2:1);i++) {
+      const a=pts[i?2:0], b=pts[i?3:1], d=i?pts[1]:pts.at(-1)!
+      ctx.save()
+      ctx.scale(ratio,ratio)
+      // Underpaint the shared diagonal to avoid a hairline where the two
+      // antialiased clips meet. Translucent blockers must only blend once.
+      ctx.beginPath()
+      ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y)
+      if (!f.tri && !i && (!split || replace)) ctx.lineTo(pts[2].x,pts[2].y)
+      ctx.lineTo(d.x,d.y);ctx.closePath()
+      ctx.clip()
+      ctx.globalAlpha = opacity[f.i]
+      // Only the pieces covering the working joint blend over it.
+      if (replace) ctx.globalCompositeOperation='copy'
+      if (art.naturalWidth && !f.inner) {
+        ctx.transform((b.x-a.x)/f.w,(b.y-a.y)/f.w,(d.x-a.x)/f.h,(d.y-a.y)/f.h,a.x,a.y)
+        if (i) {ctx.translate(f.w,f.h);ctx.scale(-1,-1)}
+        ctx.drawImage(art,f.sx,f.sy,f.w,f.h,0,0,f.w,f.h)
+      } else {
+        ctx.fillStyle = color(f.i)
+        ctx.fill()
+      }
+      ctx.globalCompositeOperation='source-over'
+      ctx.fillStyle = value > 1 ? '#fff' : '#071530'
+      ctx.globalAlpha *= Math.abs(1-value)
+      ctx.fill()
+      ctx.restore()
+    }
   }
 }
 

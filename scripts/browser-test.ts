@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { chromium, webkit } from 'playwright'
 import type { Page } from 'playwright'
+import sharp from 'sharp'
 import { playable } from '../src/data/catalog.ts'
 import { backup, emptyLibrary, restore } from '../src/storage.ts'
 import { fixture } from './fixture.ts'
@@ -63,9 +64,40 @@ async function dragAndCenter(page:Page) {
   assert.deepEqual(await overlay.screenshot(),before,'return to the preset camera')
 }
 
+async function checkPerspective(page:Page) {
+  const stage=page.locator('.stage')
+  const box=(await stage.boundingBox())!
+  const x=box.x+box.width/2, y=box.y+box.height/2
+  for (const dx of [105,-105]) {
+    await page.mouse.move(x,y)
+    await page.mouse.down()
+    await page.mouse.move(x+dx,y)
+    await page.mouse.up()
+    await page.locator('.ends').waitFor({state:'hidden'})
+    const {data,info:{width,height}}=await sharp(await stage.screenshot({scale:'css'}))
+      .removeAlpha().raw().toBuffer({resolveWithObject:true})
+    // Measure coloured pixels in the middle band, clear of the controls.
+    const columns=Array<number>(width).fill(0)
+    for (let y=Math.floor(height*.3);y<height*.7;y++) {
+      for (let x=0;x<width;x++) {
+        const i=(y*width+x)*3, r=data[i],g=data[i+1],b=data[i+2]
+        if (Math.max(r,g,b)-Math.min(r,g,b)>45) columns[x]++
+      }
+    }
+    const filled=columns.map(h=>h>5)
+    const left=filled.indexOf(true), right=filled.lastIndexOf(true)
+    assert.ok(right-left>width*.45 && right-left<width*.7,'a foreshortened ruler should not zoom to fill the screen')
+    const a=Math.max(...columns.slice(left,left+90)), b=Math.max(...columns.slice(right-90,right+1))
+    assert.ok(dx>0 ? a>b*1.25 : b>a*1.25,'the nearer end should look larger')
+    await tap(page,'回正')
+    await page.locator('.ends').waitFor({state:'visible'})
+  }
+}
+
 async function checkReorientation(page:Page,name:string) {
   await tap(page,'鱼')
   await tap(page,'跟着拼')
+  await checkPerspective(page)
   const model=page.locator('.stage canvas').first()
   const overlay=page.locator('.stage canvas[role=img]')
   const frame=()=>model.screenshot({scale:'css'})

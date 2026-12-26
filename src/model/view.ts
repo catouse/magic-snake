@@ -1,4 +1,4 @@
-import { Matrix4, Quaternion, Vector3 as V } from 'three'
+import { Box3, Matrix4, Quaternion, Vector3 as V } from 'three'
 import type { Piece, Pose } from './snake.ts'
 import { geometry, vertices } from './snake.ts'
 
@@ -73,13 +73,47 @@ export function bestView(pose: Pose): View {
 export function bounds(points: V[], view: View) {
   const { right, up, normal } = basis(view)
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+  let z0 = Infinity, z1 = -Infinity
   for (const p of points) {
-    const x = right.dot(p), y = up.dot(p)
+    const x = right.dot(p), y = up.dot(p), z = normal.dot(p)
     x0 = Math.min(x0, x); x1 = Math.max(x1, x)
     y0 = Math.min(y0, y); y1 = Math.max(y1, y)
+    z0 = Math.min(z0, z); z1 = Math.max(z1, z)
   }
   const center = right.clone().multiplyScalar((x0 + x1) / 2).addScaledVector(up, (y0 + y1) / 2)
+    .addScaledVector(normal,(z0+z1)/2)
   return { right, up, normal, center, x0, y0, x1, y1, width: x1 - x0, height: y1 - y0 }
+}
+
+// Keep the eye outside the entire sweep, even when orbiting an end joint.
+// Use the physical extent, never the foreshortened length on the screen.
+export function cameraDistance(points: V[]) {
+  const center=new Box3().setFromPoints(points).getCenter(new V())
+  let radius2=0
+  for (const p of points) radius2=Math.max(radius2,p.distanceToSquared(center))
+  return Math.max(12,3.2*Math.sqrt(radius2))
+}
+
+// Recenter once after applying perspective, then fit the more distant
+// screen edge on each axis. The optical axis still goes through the model.
+export function framing(points: V[], view: View, distance: number) {
+  const {right,up,normal,center}=bounds(points,view)
+  const delta=new V()
+  let width=0,height=0
+  for (let pass=0;pass<2;pass++) {
+    let left=Infinity,rightmost=-Infinity,bottom=Infinity,top=-Infinity
+    for (const p of points) {
+      delta.subVectors(p,center)
+      const k=distance/(distance-delta.dot(normal))
+      const x=delta.dot(right)*k, y=delta.dot(up)*k
+      left=Math.min(left,x);rightmost=Math.max(rightmost,x)
+      bottom=Math.min(bottom,y);top=Math.max(top,y)
+    }
+    if (!pass) center.addScaledVector(right,(left+rightmost)/2).addScaledVector(up,(bottom+top)/2)
+    width=2*Math.max(-left,rightmost)
+    height=2*Math.max(-bottom,top)
+  }
+  return {center,width,height}
 }
 
 export function faces(p: Piece) {

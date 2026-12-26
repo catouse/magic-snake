@@ -52,7 +52,7 @@ export function CanvasArt({ pose, view, pair }: { pose: Pose, view: View, pair?:
       const parts=shape(pose,pair)
       const box=bounds(parts.flatMap(vertices),view)
       snapshot(el.getContext('2d')!,parts,{
-        view, origin:box.center, width:el.width, height:el.height,
+        view, origin:box.center, distance:Infinity, width:el.width, height:el.height,
         scale: Math.min((el.width-12)/box.width,(el.height-10)/box.height)
       })
     }

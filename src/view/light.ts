@@ -37,14 +37,16 @@ function cover(part:Piece, point:V, eye:V) {
 
 // A prism's centre of mass is inside the coloured half of its enclosing cube.
 // Its projection stays distinct from the opposite wedge on a tight fold.
-export function lighting(parts: Piece[], right: V, up: V, eye: V, joint = 0) {
+export function lighting(parts: Piece[], right: V, up: V, normal: V, joint = 0, eye?:V) {
   const centers = parts.map(p=>p.center.clone().addScaledVector(p.leave,1/6).addScaledVector(p.enter,-1/6))
-  const light = right.clone().multiplyScalar(KEY_LIGHT.x).addScaledVector(up,KEY_LIGHT.y).addScaledVector(eye,KEY_LIGHT.z)
-  const depths = centers.map(p=>p.dot(eye))
+  const light = right.clone().multiplyScalar(KEY_LIGHT.x).addScaledVector(up,KEY_LIGHT.y).addScaledVector(normal,KEY_LIGHT.z)
+  const depths = centers.map(p=>p.dot(normal))
   const front = Math.max(...depths), span = front-Math.min(...depths)
   const distance = depths.map(z=>(front-z)/(span+1.8))
   const working = (i:number) => joint>0 && (i===joint-1 || i===joint)
-  const targets = joint ? [gripPoint(parts,joint), hinge(parts,joint).pivot, centers[joint]] : []
+  const targets = joint ? [gripPoint(parts,joint), hinge(parts,joint).pivot, centers[joint]].map(point=>({
+    point, ray:eye ? eye.clone().sub(point).normalize() : normal
+  })) : []
   const delta=new V()
   const opacity = centers.map((p,i)=>{
     const alpha = .97-.07*distance[i]
@@ -53,10 +55,10 @@ export function lighting(parts: Piece[], right: V, up: V, eye: V, joint = 0) {
     // Fade the stationary tail. When a drag brings a fold in front of the
     // two working pieces, let the child see the seam through that fold.
     let overlap=0
-    for (const point of targets) {
-      const dz=delta.subVectors(p,point).dot(eye)
+    for (const {point,ray} of targets) {
+      const dz=delta.subVectors(p,point).dot(ray)
       if (dz<=0 || delta.lengthSq()-dz*dz>1.44) continue
-      overlap=Math.max(overlap,smooth(dz/.65)*cover(parts[i],point,eye))
+      overlap=Math.max(overlap,smooth(dz/.65)*cover(parts[i],point,ray))
     }
     return (i<joint ? FIXED_OPACITY : alpha)*(1-.78*overlap)
   })
@@ -87,7 +89,7 @@ export function lighting(parts: Piece[], right: V, up: V, eye: V, joint = 0) {
     center.set(0,0,0)
     for (const p of points) center.add(p)
     center.divideScalar(points.length)
-    const sky=.39+.14*Math.max(0,n.dot(up))+.18*Math.max(0,n.dot(eye))
+    const sky=.39+.14*Math.max(0,n.dot(up))+.18*Math.max(0,n.dot(normal))
     const lamp=sky+1.06*Math.max(0,n.dot(light))
     return Math.min(1.24,(lamp*exposure(i,center,n))**(1/2.2))
   }

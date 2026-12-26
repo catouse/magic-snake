@@ -1,12 +1,13 @@
 import {
   BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, ShaderMaterial, Vector2, Vector3,
-  DepthTexture, LessEqualCompare, LinearFilter, OrthographicCamera, Scene, SRGBColorSpace, Texture, WebGLRenderer, WebGLRenderTarget
+  DepthTexture, LessEqualCompare, LinearFilter, PerspectiveCamera, Scene, SRGBColorSpace, Texture, WebGLRenderer, WebGLRenderTarget
 } from 'three'
 import type { Piece } from '../model/snake.ts'
 import { COUNT, SHORT_COUNT } from '../model/snake.ts'
+import { basis } from '../model/view.ts'
 import { surfaces, TILE } from './surface.ts'
 import { KEY_LIGHT, lighting } from './light.ts'
-import { atlas, projection } from './draw.ts'
+import { atlas } from './draw.ts'
 import type { Shot } from './draw.ts'
 
 // Each face carries its own tangent frame in screen space. Round the normals
@@ -14,35 +15,45 @@ import type { Shot } from './draw.ts'
 const vertexShader = `
   attribute vec3 across, panel;
   attribute vec2 finish;
-  varying vec3 N, U, V, local;
-  varying vec2 texel, surface, screen;
+  varying vec3 N, U, V, local, viewPoint;
+  varying vec2 texel, surface;
   void main() {
-    N = normal;
-    U = across;
+    N = normalMatrix * normal;
+    U = normalMatrix * across;
     V = cross(N,U);
     local = panel;
     texel = uv;
-    screen = position.xy-.5;
     surface = finish;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
+    vec4 p = modelViewMatrix * vec4(position,1.);
+    viewPoint = p.xyz;
+    gl_Position = projectionMatrix * p;
   }
 `
 const fragmentShader = `
   uniform sampler2D plastic;
   uniform sampler2DShadow depthMap;
   uniform vec3 key;
-  uniform vec2 unit, tile;
-  uniform float bias, zUnit;
-  varying vec3 N, U, V, local;
-  varying vec2 texel, surface, screen;
+  uniform vec2 focal, tile;
+  uniform float offset, depthFactor;
+  varying vec3 N, U, V, local, viewPoint;
+  varying vec2 texel, surface;
+  vec2 screen, unit;
+  float bias, zUnit, facing;
   // Test nearby pixels against the plane of the receiver. A continuous
   // slope should not cast a shadow on itself.
   float occlusion(vec2 d) {
-    float lift = max(.055,(bias-dot(d,N.xy))/max(.1,N.z));
+    float lift = max(.055,(bias-dot(d,N.xy))/facing);
     return 1.-texture(depthMap,vec3(screen+.5+d*unit,gl_FragCoord.z-lift*zUnit));
   }
   float contactShadow() {
-    if (bias==0.) return 0.;
+    if (offset==0.) return 0.;
+    // Pixel scale and the depth-buffer slope both vary with eye distance.
+    float inv = gl_FragCoord.w;
+    unit = focal*inv;
+    screen = viewPoint.xy*unit;
+    zUnit = depthFactor*inv*inv;
+    bias = offset/inv;
+    facing = max(.1,-dot(N,viewPoint)*inv);
     // A working piece behind a translucent fold must stay legible.
     float visible = texture(depthMap,vec3(screen+.5,gl_FragCoord.z-bias*zUnit));
     float blocked = occlusion(vec2(-.05,.08))+occlusion(vec2(-.11,.04))
@@ -57,7 +68,7 @@ const fragmentShader = `
   }
   void main() {
     vec3 n = N;
-    vec3 eye = normalize(vec3(-screen*.52,1.));
+    vec3 eye = normalize(-viewPoint);
     vec2 sampleUV = texel;
     float rim = 0.;
     float cut = 1.;
@@ -99,11 +110,23 @@ const fragmentShader = `
   }
 `
 
+// Match the pixel scale of the control overlay on the plane through the
+// origin. Keep the actual vertices in 3D so depth and UVs interpolate correctly.
+export function setCamera(camera: PerspectiveCamera, shot: Shot) {
+  const {right,up,normal}=basis(shot.view)
+  camera.position.copy(shot.origin).addScaledVector(normal,shot.distance)
+  camera.quaternion.setFromRotationMatrix(camera.matrix.makeBasis(right,up,normal))
+  camera.aspect=shot.width/shot.height
+  const focal=shot.scale*shot.distance
+  camera.fov=2*Math.atan(shot.height/(2*focal))*180/Math.PI
+  camera.updateProjectionMatrix()
+  return {right,up,normal,eye:camera.position,focal}
+}
+
 export function webgl(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext) {
   const renderer = new WebGLRenderer({ canvas, context: gl, alpha: true, antialias: true })
   const scene = new Scene()
-  const camera = new OrthographicCamera(0,1,1,0,.1,250)
-  camera.position.z = 100
+  const camera = new PerspectiveCamera(45,1,1,250)
   const art = atlas()
   const map = new Texture(art)
   map.colorSpace = SRGBColorSpace
@@ -133,8 +156,8 @@ export function webgl(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext) {
   const unit = new Vector2()
   const material = new ShaderMaterial({
     vertexShader, fragmentShader, uniforms:{
-      plastic:{value:map}, depthMap:{value:depth}, key:{value:KEY_LIGHT}, unit:{value:unit},
-      tile:{value:new Vector2()}, bias:{value:0}, zUnit:{value:1/(camera.far-camera.near)}
+      plastic:{value:map}, depthMap:{value:depth}, key:{value:KEY_LIGHT}, focal:{value:unit},
+      tile:{value:new Vector2()}, offset:{value:0}, depthFactor:{value:camera.far*camera.near/(camera.far-camera.near)}
     },
     side:DoubleSide, transparent:true, forceSinglePass:true
   })
@@ -167,24 +190,23 @@ export function webgl(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext) {
       const ratio = Math.min(limit,window.devicePixelRatio, Math.sqrt(2600000 / (width*height)))
       const w = Math.round(width*ratio), h = Math.round(height*ratio)
       if (canvas.width !== w || canvas.height !== h) renderer.setSize(w,h,false)
-      const { right, up, normal, project } = projection(shot)
+      const { right, up, normal, eye, focal } = setCamera(camera,shot)
       // Draw the working joint first. Depth writes then allow just the
       // nearest layer to show through, without stacking interior seams.
-      const { opacity, exposure, working } = lighting(parts,right,up,normal,j)
-      const list = surfaces(parts,normal,j).reverse()
+      const { opacity, exposure, working } = lighting(parts,right,up,normal,j,eye)
+      const list = surfaces(parts,normal,j,eye).reverse()
       if (j) list.sort((a,b)=>Number(working(b.i))-Number(working(a.i)))
       const tangent = new Vector3()
       let cursor = 0
       for (const f of list) {
-        const pts=f.points.map(project)
         const n=f.normal
         tangent.subVectors(f.points[1],f.points[0]).normalize()
         const light=f.points.map(p=>exposure(f.i,p,n))
         for (const index of f.tri ? [0,1,2] : [0,1,2,0,2,3]) {
-          const p = pts[index]
-          position.setXYZ(cursor,p.x/width,1-p.y/height,p.z)
-          normals.setXYZ(cursor,n.dot(right),n.dot(up),n.dot(normal))
-          across.setXYZ(cursor,tangent.dot(right),tangent.dot(up),tangent.dot(normal))
+          const p = f.points[index]
+          position.setXYZ(cursor,p.x,p.y,p.z)
+          normals.setXYZ(cursor,n.x,n.y,n.z)
+          across.setXYZ(cursor,tangent.x,tangent.y,tangent.z)
           finish.setXY(cursor,light[index],opacity[f.i])
           const dx = index === 1 || index === 2 && !f.tri ? f.w : 0
           const dy = index >= 2 ? f.h : 0
@@ -199,14 +221,14 @@ export function webgl(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext) {
       if (limit>1) {
         const density=Math.min(1,720/Math.max(width,height))
         target.setSize(Math.round(width*density),Math.round(height*density))
-        unit.set(shot.scale/width,shot.scale/height)
-        material.uniforms.bias.value=1.6/(density*shot.scale)
+        unit.set(focal/width,focal/height)
+        material.uniforms.offset.value=1.6/(density*focal)
         scene.overrideMaterial=shadow
         renderer.setRenderTarget(target)
         renderer.render(scene,camera)
         renderer.setRenderTarget(null)
         scene.overrideMaterial=null
-      } else material.uniforms.bias.value=0
+      } else material.uniforms.offset.value=0
       renderer.render(scene,camera)
     },
     dispose() {

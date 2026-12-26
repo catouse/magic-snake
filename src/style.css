@@ -208,6 +208,7 @@ dialog::backdrop{background:#19353460;backdrop-filter:blur(5px)}
 .join-copy .peek{position:static;width:auto;min-height:44px;background:var(--mint);flex-direction:row;padding:8px 14px;gap:10px}
 .join-copy .art{width:58px;height:46px}
 .ends{position:absolute;inset:calc(50% + 38px) 5% auto;display:flex;justify-content:space-between;pointer-events:none}
+.stage[data-adjusted]+.ends{display:none}
 .locator-band,.edit-controls,.playbar{width:min(100%,820px);margin-inline:auto}
 .locator-band{padding-top:20px}
 .instruction,.action-copy,.color-name,.picker{display:flex;align-items:center;justify-content:center;gap:12px}
