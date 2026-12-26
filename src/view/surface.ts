@@ -29,5 +29,26 @@ export function surfaces(parts: Piece[], right: V, up: V, normal: V, fixed = 0) 
       })
     }
   })
+  // Keep the axle visible between the two caps while the joint has play.
+  if (fixed) {
+    const held = parts[fixed-1], moving = parts[fixed]
+    const axis = held.leave
+    const base = held.center.clone().addScaledVector(axis, .5)
+    const end = moving.center.clone().addScaledVector(axis, -.5)
+    if (end.distanceToSquared(base) > 1e-12) {
+      const rim = (k: number) => held.enter.clone().multiplyScalar(.21).applyAxisAngle(axis, k*Math.PI/4)
+      const depth = (base.dot(normal) + end.dot(normal)) / 2
+      for (let k = 0; k < 8; k++) {
+        const n = rim(k+.5).normalize()
+        if (n.dot(normal) < .0001) continue
+        const a = rim(k), b = rim(k+1)
+        result.push({
+          i: fixed-1, normal: n, depth, shade: .75, inner: true, tri: false,
+          points: [base.clone().add(a), base.clone().add(b), end.clone().add(b), end.clone().add(a)],
+          sx: GAP + 2*COLUMN, sy: GAP + (fixed-1)%6*ROW, w: TILE, h: TILE
+        })
+      }
+    }
+  }
   return result.sort((a, b) => a.depth - b.depth)
 }

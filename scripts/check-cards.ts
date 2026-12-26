@@ -8,6 +8,7 @@ import { basis } from '../src/model/view.ts'
 
 const numbered=catalog.filter(m=>m.card)
 const originals=playable.filter(m=>m.card)
+const pending=numbered.filter(m=>m.pending)
 const extra=playable.filter(m=>!m.card)
 const variants=extra.filter(m=>m.variantOf)
 const covered=numbered.filter(m=>m.moves.length || variants.some(v=>v.variantOf===m.id))
@@ -25,10 +26,11 @@ assert.deepEqual([...new Set(numbered.map(m=>m.card))],expected)
 assert.deepEqual((await readdir('public/cards')).filter(s=>s.endsWith('.webp')).sort(),
   art(numbered).map(s=>s.slice(5)))
 assert.deepEqual((await readdir('public/shapes')).filter(s=>s.endsWith('.webp')).sort(),art(playable))
+assert.deepEqual((await readdir('public/clues')).filter(s=>s.endsWith('.webp')).sort(),art(pending).map(s=>s.slice(5)))
 
 const summary='随卡共 42 个卡号，拍到 41 张卡、44 个造型。按卡号计，'+
   (cardCount===fullCount?fullCount+' 张卡的图案均已还原。':cardCount+' 张卡有教程，其中 '+fullCount+' 张卡的图案均已还原。')+
-  '按图案计，'+originals.length+' 个有随卡教程，'+(numbered.length-originals.length)+' 个待定。'+
+  '按图案计，'+originals.length+' 个有随卡教程，'+pending.length+' 个单尺拼法待定。'+
   '另有 '+variants.length+' 个改编教程和 '+(extra.length-variants.length)+' 个新造型。合计 '+playable.length+' 个教程、'+playable.reduce((n,m)=>n+m.moves.length,0)+' 步。'
 const lines=[
   '# 36 段魔尺图鉴核对清单','',summary,'',
@@ -36,8 +38,9 @@ const lines=[
   '随卡教程根据轮廓、色序和连接关系推导，隐藏部分可能存在多种排法。点击造型名称可查看原照片局部，点击步数或改编名称可查看模型缩略图。','',
   '打开「全部卡片」，'+covered.length+' 幅图案'+(covered.length===numbered.length?'都':'')+'能进入对应的随卡或改编教程。改编版的配色或外形有调整，具体差异见[拓展造型](#拓展造型)。','',
   '从 IMG_3523、IMG_3524、IMG_3526 核对三面颜色。按深蓝端到绿色端排列，36 段有 35 道缝。'+
-  '每条可用路线均从直尺出发，按顺序回放，并检查关节转动过程中的相撞。允许表面贴合。'+
-  '“待定”表示现有照片或已尝试的路径不足以给出可靠教程。下表中的卡住或相撞均为几何模型检查结果。','',
+  '每条可用路线均从直尺出发，按顺序回放，并检查关节转动过程中的相撞。允许表面贴合，回折时按[关节活动余量](verification.md#几何和视角)建模。','',
+  '“待定”指单把 36 段的拼法尚未确认。双尺线索是按照片推测的分工，青绿色代表 36 段，橙色代表 24 段，灰色部分待核对。'+
+  '示意图只用于对照，未作为跟练教程。下表中的卡住或相撞均为几何模型检查结果。','',
   '| 卡号 | 造型 | 难度 | 软件回放 | 核对记录 | 实物试拼 |',
   '| --- | --- | --- | --- | --- | --- |'
 ]
@@ -45,8 +48,11 @@ function row(m: Model){
   const name=m.card?'['+m.name+'](../public/cards/'+m.id.slice(5)+'.webp)':m.name
   assert.ok(m.level>=1&&m.level<=4,m.id)
   const alternate=variants.find(item=>item.variantOf===m.id)
-  const result=m.pending?'待定'+(alternate?' · 可试[《'+alternate.name+'》](../public/shapes/'+alternate.id+'.webp)':''):'['+m.moves.length+' 步](../public/shapes/'+m.id+'.webp)'
-  if(m.pending)assert.equal(m.moves.length,0)
+  const result=m.pending?'待定 · [双尺线索](../public/clues/'+m.id.slice(5)+'.webp)'+(alternate?' · 可试[《'+alternate.name+'》](../public/shapes/'+alternate.id+'.webp)':''):'['+m.moves.length+' 步](../public/shapes/'+m.id+'.webp)'
+  if(m.pending){
+    assert.equal(m.moves.length,0)
+    assert.ok(alternate,m.name)
+  }
   else {
     assert.ok(m.note&&m.moves.length,m.name)
     assert.ok(basis(m.view).normal.length()>.99,m.name)

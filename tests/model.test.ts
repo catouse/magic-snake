@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Vector3 as V } from 'three'
-import { colorName, frames, geometry, hinge, locate, next, rotated, straight, vertices } from '../src/model/snake.ts'
+import { colorName, frames, geometry, hinge, locate, needsClearance, next, rotated, straight, vertices } from '../src/model/snake.ts'
 import type { Move } from '../src/model/snake.ts'
 import { collision, intersects, replay, simplify } from '../src/model/collision.ts'
 import { decode } from '../src/data/recipes.ts'
@@ -83,6 +83,56 @@ test('complementary halves may touch but a colliding sweep cannot pass', () => {
   assert.ok(collision(next(pose, move), [25,-2]))
   const mid = rotated(geometry(pose), move, .95)
   assert.ok(intersects(mid[5], mid[30]))
+})
+test('the two adjacent half turns tried on the toy fold and unfold without cutting through a face', () => {
+  for (const moves of ['2= 3=', '2~ 3~', '3= 2=', '34= 33=', '2= 3+ 3+']) {
+    const steps = decode(moves)
+    const poses = frames(steps)
+    assert.deepEqual(replay(steps), poses.at(-1))
+    steps.forEach(([j, d], i) => {
+      const parts = geometry(poses[i])
+      const { axis, pivot } = hinge(parts, j)
+      assert.equal(needsClearance(parts, j), i > 0)
+      assert.equal(collision(poses[i+1], [j, -d as Move[1]]), null)
+      for (let t = 0; t <= 32; t++) {
+        const shape = rotated(parts, [j,d], t/32)
+        const delta = hinge(shape,j).pivot.sub(pivot)
+        assert.ok(delta.clone().cross(axis).length() < 1e-8)
+        assert.ok(delta.dot(axis) >= -1e-8 && delta.length() <= (Math.SQRT2-1)/2 + 1e-8)
+        if (t % (32/Math.abs(d)) === 0) assert.ok(delta.length() < 1e-8)
+        for (let a = 0; a < j; a++) {
+          assert.equal(shape[a], parts[a])
+          for (let b = j; b < shape.length; b++) assert.equal(intersects(shape[a], shape[b]), false)
+        }
+      }
+    })
+    const end = geometry(poses.at(-1)!)
+    const start = steps[0][0] === 34 ? 31 : 0
+    assert.deepEqual(end[start].center, end[start+4].center)
+    assert.equal(intersects(end[start], end[start+4]), false)
+  }
+})
+test('a return fold can still catch a distant piece just before the click', () => {
+  const pose = replay(decode('2= 19='))!
+  const parts = geometry(pose), move: Move = [20,2]
+  assert.ok(needsClearance(parts, 20))
+  assert.deepEqual(collision(pose, move), [2,36])
+  assert.ok(collision(next(pose, move), [20,-2]))
+  const middle = rotated(parts, move, .98)
+  assert.ok(intersects(middle[1], middle[35]))
+  const end = geometry(next(pose, move))
+  assert.ok(end.every((a, i) => end.slice(i+1).every(b => !intersects(a, b))))
+})
+test('joint travel can catch the next layer in just one of two half-turns', () => {
+  const pose = replay(decode('1= 4= 5+'))!
+  const parts = geometry(pose)
+  assert.equal(parts[0].center.clone().sub(parts[6].center).dot(parts[5].enter), 1)
+  assert.deepEqual(next(pose,[5,2]), next(pose,[5,-2]))
+  assert.deepEqual(collision(pose,[5,2]), [1,7])
+  const mid = rotated(parts,[5,2],.375)
+  assert.ok(intersects(mid[0],mid[6]))
+  assert.equal(collision(pose,[5,-2]), null)
+  assert.equal(collision(next(pose,[5,-2]),[5,2]), null)
 })
 test('both reference sequences replay exactly', () => {
   assert.equal(replay(fish)?.join(''), '00002000002000000200000020000020000')

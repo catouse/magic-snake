@@ -143,9 +143,18 @@ dialog::backdrop{background:#19353460;backdrop-filter:blur(5px)}
 .variant{color:var(--green);background:var(--mint);width:100%;padding:8px 12px;font-weight:650;border-radius:16px;white-space:normal}
 .sheet .variant-note{margin:-8px 0 16px}
 .preview .sheet:has(.variant-note)>.art{height:clamp(160px,38dvh,355px)}
-.variant .art{width:54px;height:46px}
+.variant .art{width:54px;height:46px;margin:0}
 .variant svg{flex-shrink:0}
-.preview .sheet:has(.variant)>.art{height:clamp(128px,40dvh,350px)}
+.clue{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:20px 0}
+.clue figure{margin:0;display:grid;grid-template-rows:1fr auto;align-items:center;gap:12px}
+.clue .art{height:auto;max-height:min(36dvh,340px);filter:none}
+.clue .reference{padding:0 4%}
+.clue figcaption{display:flex;justify-content:center;gap:14px;font-size:14px;color:#425e58}
+.clue span{display:inline-flex;gap:5px;align-items:center}
+.clue span:before{content:"";width:12px;height:12px;background:#14ac97;border:1px solid #106761;border-radius:3px}
+.clue span+span:before{background:#ffad38;border-color:#a65c11}
+.clue+.heading{min-height:0;margin:0;padding:0}
+.clue+.heading+p{margin-top:8px;text-wrap:pretty}
 .count .stage{height:clamp(176px,41dvh,360px);margin-bottom:14px}
 .count h2{font-size:21px}
 .count-line{display:flex;align-items:center;justify-content:center;gap:14px}
@@ -233,6 +242,8 @@ dialog::backdrop{background:#19353460;backdrop-filter:blur(5px)}
   .main{padding-top:25px}
 }
 @media(max-width:700px){
+  .clue{gap:10px}
+  .clue figcaption{gap:8px;font-size:13px}
   .peek{right:9px;bottom:9px;padding:6px;font-size:12px}
   .peek .art{height:52px}
   :root{--side:18px}
@@ -306,6 +317,9 @@ dialog::backdrop{background:#19353460;backdrop-filter:blur(5px)}
   .double{padding:30px 8px 12px}
 }
 @media(max-width:390px){
+  .clue{margin:12px 0}
+  .variant{font-size:14px;gap:4px;padding-inline:8px}
+  .variant .art{width:40px}
   :root{--side:12px}
   nav button{padding:0 7px}
   .lesson-head .tool,.step-button{padding:0 8px}

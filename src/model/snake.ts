@@ -63,12 +63,34 @@ export function hinge(parts: Piece[], j: number) {
   return { pivot: center.clone().addScaledVector(enter, -0.5), axis: enter }
 }
 
+// On a return fold a sloping face can sit flush against the rim of the
+// turning square. Only that local arrangement needs joint travel. Checking
+// both sides by geometry also works in reverse and with the other end held.
+export function needsClearance(parts: Piece[], j: number) {
+  const axis = parts[j].enter
+  const offset = new Vec(), slope = new Vec()
+  return parts.some(({ center, enter, leave }, i) => {
+    if (i === j || i === j - 1) return false
+    offset.subVectors(center, parts[i < j ? j : j - 1].center)
+    if (offset.lengthSq() !== 1 || offset.dot(axis) !== 0) return false
+    return slope.subVectors(leave, enter).equals(offset.addScaledVector(axis, i < j ? -1 : 1))
+  })
+}
+
+// Model the play in the joint by the overhang of a rotating unit square
+// against the 45° slope. At every click the two caps meet exactly again.
+export function overhang(angle: number) {
+  return (Math.abs(Math.cos(angle)) + Math.abs(Math.sin(angle)) - 1) / 2
+}
+
 export function rotated(parts: Piece[], [j, delta]: Move, t: number): Piece[] {
   if (t === 0) return parts
   const { pivot, axis } = hinge(parts, j)
-  const rotate = (v: Vec) => v.applyAxisAngle(axis, t * delta * QUARTER)
+  const angle = t * delta * QUARTER
+  const rotate = (v: Vec) => v.applyAxisAngle(axis, angle)
+  const origin = needsClearance(parts, j) ? pivot.clone().addScaledVector(axis, overhang(angle)) : pivot
   return parts.map(({ center, enter, leave }, i) => i < j ? parts[i] : {
-    center: rotate(center.clone().sub(pivot)).add(pivot),
+    center: rotate(center.clone().sub(pivot)).add(origin),
     enter: rotate(enter.clone()), leave: rotate(leave.clone())
   })
 }

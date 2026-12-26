@@ -45,7 +45,12 @@ try {
       const dialog=page.locator('dialog')
       assert.equal(await dialog.locator('img.reference').getAttribute('src'),'./cards/'+original.id.slice(5)+'.webp')
       await dialog.locator('img.reference').evaluate((image:HTMLImageElement)=>image.decode())
-      await tap('试试拓展造型「'+target.name+'」')
+      const clue=dialog.locator('.clue img:not(.reference)')
+      assert.equal(await clue.getAttribute('src'),'./clues/'+original.id.slice(5)+'.webp')
+      await clue.evaluate((image:HTMLImageElement)=>image.decode())
+      assert.equal(await dialog.locator('p').innerText(),original.pending)
+      assert.equal(await dialog.getByRole('button',{name:'跟着拼'}).count(),0)
+      await tap('36 段改编版「'+target.name+'」')
       await tap('对照 '+original.card+' 号原卡')
       variants++
     } else {

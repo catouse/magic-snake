@@ -27,10 +27,17 @@ export function Preview({ model:m, library, resume, choose, close }: Props & {mo
       </button>}
     </div>
     {m.pending ? <>
-      <Art model={m} reference/>
-      <div class="waiting"><b>拼法待定</b><p>{m.pending}</p></div>
+      <div class="clue">
+        <figure><Art model={m} reference/><figcaption>原卡</figcaption></figure>
+        <figure>
+          <img class="art" src={'./clues/'+m.id.slice(5)+'.webp'} alt={m.name+'双尺分色示意图'}/>
+          <figcaption><span>36 段</span><span>24 段</span></figcaption>
+        </figure>
+      </div>
+      <div class="heading"><b>双尺线索</b><span class="tag">据图推测，单尺拼法待定</span></div>
+      <p>{m.pending}</p>
       {variant && <button class="variant" onClick={()=>choose(variant)}>
-        <Art model={variant}/>试试拓展造型「{variant.name}」<ChevronRight size={20}/>
+        <Art model={variant}/>36 段改编版「{variant.name}」<ChevronRight size={20}/>
       </button>}
     </> : <>
       {original && source ? <Art model={source} reference/> :
