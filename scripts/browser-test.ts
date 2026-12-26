@@ -36,6 +36,10 @@ async function install(p:Page,url:string) {
   await tap(p,'关闭')
   await p.evaluate(async()=>{await navigator.serviceWorker.ready})
   await p.waitForFunction(()=>!!navigator.serviceWorker.controller)
+  assert.equal(await p.evaluate(async()=>{
+    const home=await caches.match((await navigator.serviceWorker.ready).scope)
+    return home?.redirected
+  }),false,'offline navigation needs a direct, non-redirected home response')
 }
 async function renderer(p:Page) {
   return p.locator('.stage canvas').first().evaluate((c:HTMLCanvasElement)=>{

@@ -26,6 +26,8 @@ export async function fixture(prefix='/') {
     const pathname=new URL(req.url!,'http://127.0.0.1').pathname
     if (!pathname.startsWith(prefix)) {res.writeHead(404).end();return}
     const path=pathname.slice(prefix.length-1)
+    // Cloudflare Pages canonicalises /index.html before serving the app.
+    if (path==='/index.html') {res.writeHead(308,{Location:prefix}).end();return}
     let body=files.get(path==='/'?'/index.html':path)
     if (!body) { res.writeHead(404).end();return }
     if (path==='/sw.js' && state.update) {
