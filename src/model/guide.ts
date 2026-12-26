@@ -1,5 +1,5 @@
 import { Vector3 as V } from 'three'
-import { COUNT, geometry, hinge, locate, rotated } from './snake.ts'
+import { geometry, hinge, locate, rotated } from './snake.ts'
 import type { Move, Piece, Pose } from './snake.ts'
 import { basis, bestView, START_VIEW } from './view.ts'
 import type { View } from './view.ts'
@@ -49,7 +49,7 @@ export function countView(pose: Pose, j: number, previous?: number): View {
   const path: { k: number, p: V }[] = []
   for (let i=0; i<=distance; i++) {
     const k = start + i*direction
-    if (k && k < COUNT) path.push({ k, p: hinge(parts,k).pivot })
+    if (k && k < parts.length) path.push({ k, p: hinge(parts,k).pivot })
   }
   function score(eye: V) {
     let cost = 0

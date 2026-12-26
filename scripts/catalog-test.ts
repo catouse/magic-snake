@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { chromium } from 'playwright'
-import { catalog, playable } from '../src/data/catalog.ts'
+import { catalog, playable, stepCount } from '../src/data/catalog.ts'
 import { fixture } from './fixture.ts'
 
 // Walk the entire build from the installed worker, not the dev server.
@@ -39,7 +39,9 @@ try {
     else await slot.dispatchEvent('click')
     assert.equal(await page.locator('dialog h2').innerText(),original.name)
     let target=original
-    if (original.pending) {
+    await tap('看原卡')
+    originals++
+    if (original.pair) {
       target=playable.find(m=>m.variantOf===original.id)!
       assert.ok(target,original.name)
       const dialog=page.locator('dialog')
@@ -48,14 +50,11 @@ try {
       const clue=dialog.locator('.clue img:not(.reference)')
       assert.equal(await clue.getAttribute('src'),'./clues/'+original.id.slice(5)+'.webp')
       await clue.evaluate((image:HTMLImageElement)=>image.decode())
-      assert.equal(await dialog.locator('p').innerText(),original.pending)
-      assert.equal(await dialog.getByRole('button',{name:'跟着拼'}).count(),0)
+      assert.equal(await dialog.locator('.variant-note').innerText(),original.note)
+      assert.equal(await dialog.getByRole('button',{name:'跟着拼'}).count(),1)
       await tap('36 段改编版「'+target.name+'」')
       await tap('对照 '+original.card+' 号原卡')
       variants++
-    } else {
-      await tap('看原卡')
-      originals++
     }
     const photo=page.locator('dialog img.reference')
     assert.equal(await photo.getAttribute('src'),'./cards/'+original.id.slice(5)+'.webp')
@@ -64,18 +63,19 @@ try {
     assert.equal(await page.locator('dialog h2').innerText(),target.name)
     await tap('关闭')
   }
-  assert.equal(originals+variants,44)
+  assert.equal(originals,44)
+  assert.equal(variants,6)
   assert.equal(await archive.count(),42)
   await tap('返回图鉴')
   for (const m of playable) {
     if (done.size%5===0) await page.setViewportSize(done.size%10 ? {width:1133,height:744} : {width:744,height:1133})
-    await tap(m.name)
+    await tap(m.name+(m.pair?'，双尺':''))
     await tap('跟着拼')
     await tap('摆好啦')
-    const count=m.moves.length
+    const count=stepCount(m)
     for (let i=1;i<=count;i++) {
       await page.clock.fastForward(460)
-      await page.clock.fastForward(2260)
+      await page.clock.fastForward(m.pair && i===count ? 3000 : 2260)
       const result=await page.evaluate(()=>{
         const label=document.querySelector('.step-button')?.textContent
         const c=document.querySelector<HTMLCanvasElement>('.stage canvas[role=img]')!
@@ -84,9 +84,13 @@ try {
         const action=document.querySelector<HTMLButtonElement>('.playbar .primary')!
         const rect=action.getBoundingClientRect()
         const visible=rect.right<=innerWidth+1 && rect.bottom<=innerHeight+1 && rect.height>=40
-        return {label,visible,marked:middle.data.some(x=>x>0),text:action.textContent}
+        const pieces=document.querySelectorAll('.locator path').length
+        return {label,visible,marked:middle.data.some(x=>x>0),pieces:pieces?pieces-3:0,text:action.textContent}
       })
-      assert.deepEqual(result,{label:'第 '+i+' / '+count+' 步',visible:true,marked:true,text:i===count?'我拼好啦':'下一步'},m.name+' '+i)
+      const swap=!!m.pair && i===m.moves.length+1, join=!!m.pair && i===count
+      const pieces=join||swap ? 0 : i>m.moves.length ? 24 : 36
+      const text=i===count?'我拼好啦':swap?'摆好啦':!m.pair?'下一步':i===m.moves.length?'换短尺':i===count-1?'合起来':'下一步'
+      assert.deepEqual(result,{label:'第 '+i+' / '+count+' 步',visible:true,marked:!!pieces,pieces,text},m.name+' '+i)
       steps++
       if (i<count) await page.locator('.playbar .primary').dispatchEvent('click')
     }
@@ -101,9 +105,12 @@ try {
   await page.reload()
   await page.getByText('选个造型',{exact:true}).waitFor()
   await tap('闯关')
-  assert.equal(await page.locator('.score').textContent(),'已拼好 '+playable.length+' / '+playable.length)
+  const single=playable.filter(m=>!m.pair).length
+  assert.equal(await page.locator('.score').textContent(),'已拼好 '+single+' / '+single)
   assert.equal(await page.locator('.awards .lit').count(),4)
   assert.equal(await page.getByRole('button',{name:'继续闯关'}).count(),0)
+  await page.locator('.awards button').last().dispatchEvent('click')
+  assert.equal(await page.locator('.section-head .meta').textContent(),'6 / 6')
   assert.deepEqual(errors,[])
   console.log('Offline subpath,',originals,'originals,',variants,'adaptations,',done.size,'lessons,',steps,'steps and all badges passed')
 } finally {

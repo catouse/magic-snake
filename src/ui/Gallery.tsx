@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks'
 import { ArrowRight, Award, Check, ChevronRight, CirclePlay, Eye, Image, Play, Rotate3D, Shapes, Trophy } from 'lucide-preact'
-import { catalog, playable } from '../data/catalog.ts'
+import { catalog, playable, stepCount } from '../data/catalog.ts'
 import type { Model } from '../data/catalog.ts'
 import { frames } from '../model/snake.ts'
 import { find } from '../storage.ts'
@@ -18,15 +18,16 @@ interface Props {
 export function Preview({ model:m, library, resume, choose, close }: Props & {model: Model,close:()=>void}) {
   const [original, setOriginal]=useState(false)
   const p=library.progress.find(a=>a.id===m.id)
-  const variant=m.pending && playable.find(other=>other.variantOf===m.id)
+  const variant=m.pair && playable.find(other=>other.variantOf===m.id)
   const source=m.variantOf ? catalog.find(item=>item.id===m.variantOf) : m.card ? m : undefined
   return <Dialog label={m.name} onClose={close} className="preview">
     <div class="heading"><h2>{m.name}</h2><Stars n={m.level}/>
-      {source&&!m.pending&&<button class="tool" onClick={()=>setOriginal(!original)}>
+      {source&&<button class="tool" onClick={()=>setOriginal(!original)}>
         {original?<><Rotate3D/>看立体图</>:<><Image/>{m.variantOf?'对照 '+source.card+' 号原卡':'看原卡'}</>}
       </button>}
     </div>
-    {m.pending ? <>
+    {m.pair && <p class="pair-info">36 段 + 24 段，按原卡推导</p>}
+    {original && m.pair ? <>
       <div class="clue">
         <figure><Art model={m} reference/><figcaption>原卡</figcaption></figure>
         <figure>
@@ -34,22 +35,21 @@ export function Preview({ model:m, library, resume, choose, close }: Props & {mo
           <figcaption><span>36 段</span><span>24 段</span></figcaption>
         </figure>
       </div>
-      <div class="heading"><b>双尺线索</b><span class="tag">据图推测，单尺拼法待定</span></div>
-      <p>{m.pending}</p>
-      {variant && <button class="variant" onClick={()=>choose(variant)}>
-        <Art model={variant}/>36 段改编版「{variant.name}」<ChevronRight size={20}/>
-      </button>}
-    </> : <>
-      {original && source ? <Art model={source} reference/> :
-        <Stage pose={frames(m.moves).at(-1)!} view={m.view} label={m.name}/>}
-      {original && m.variantOf && <p class="variant-note">{m.note}</p>}
-      <div class="pair">
-        <button class="primary" onClick={()=>resume({id:m.id, step:p?.step??0, mode:'learn'})}>
-          <Play fill="currentColor" size={19}/>{p?.step?'接着拼':'跟着拼'}
-        </button>
-        <button class="secondary" onClick={()=>resume({id:m.id,step:p?.step??0,mode:'guess'})}><Eye/>看图挑战</button>
-      </div>
-    </>}
+    </> : original && source ? <Art model={source} reference/> :
+      <Stage pose={frames(m.moves).at(-1)!} pair={m.pair} view={m.view} label={m.name}/>}
+    {original && (m.variantOf || m.pair) && <p class="variant-note">{m.note}</p>}
+    <div class="pair">
+      <button class="primary" onClick={()=>resume({id:m.id, step:p?.step??0, mode:'learn'})}>
+        <Play fill="currentColor" size={19}/>{p?.step?'接着拼':'跟着拼'}
+      </button>
+      <button class="secondary" onClick={()=>resume({id:m.id,step:p?.step??0,mode:'guess'})}><Eye/>看图挑战</button>
+    </div>
+    {variant && <button class="variant" onClick={()=>choose(variant)}>
+      <Art model={variant}/>36 段改编版「{variant.name}」<ChevronRight size={20}/>
+    </button>}
+    {m.variantOf && source?.pair && <button class="variant" onClick={()=>choose(source)}>
+      <Art model={source}/>双尺版「{source.name}」<ChevronRight size={20}/>
+    </button>}
   </Dialog>
 }
 
@@ -59,9 +59,9 @@ function Resume({ m, progress, action }: { m: Model, progress: Progress, action:
     <Art model={m}/>
     <div class="resume-info">
       <div class="heading"><h2>{m.name}</h2>
-        <span>{guess?'看图挑战':progress.step?'第 '+progress.step+' / '+m.moves.length+' 步':'准备摆直'}</span>
+        <span>{m.pair?'双尺 · ':''}{guess?'看图挑战':progress.step?'第 '+progress.step+' / '+stepCount(m)+' 步':'准备摆直'}</span>
       </div>
-      {!guess && <div class="bar"><i style={{width:100*progress.step/m.moves.length+'%'}}/></div>}
+      {!guess && <div class="bar"><i style={{width:100*progress.step/stepCount(m)+'%'}}/></div>}
       <span class="primary"><Play fill="currentColor" size={19}/>{guess?'继续挑战':'接着拼'}</span>
     </div>
   </button>
@@ -69,21 +69,24 @@ function Resume({ m, progress, action }: { m: Model, progress: Progress, action:
 
 function Filter({ selected, change }: {selected: number, change:(n:number)=>void}) {
   return <div class="filters" role="group" aria-label="筛选造型">
-    {[0,1,2,3,4,-1].map(n=>
-      <button key={n} aria-pressed={selected===n} onClick={()=>change(n)} aria-label={n===0?'全部难度':n<0?'拓展造型':n+' 星难度'}>
-        {n===0?'全部':n<0?<><Shapes size={17}/>拓展造型</>:<Stars n={n}/>}
+    {[0,1,2,3,4,-2,-1].map(n=>
+      <button key={n} aria-pressed={selected===n} onClick={()=>change(n)} aria-label={n===0?'全部难度':n===-2?'双尺':n<0?'拓展造型':n+' 星难度'}>
+        {n===0?'全部':n===-2?'双尺':n<0?<><Shapes size={17}/>拓展造型</>:<Stars n={n}/>}
       </button>)}
   </div>
 }
 
 export const levels=[1,2,3,4]
 const badges=['初次出发','转弯能手','立体高手','魔尺大师']
-export const journey=[...playable].sort((a,b)=>a.level-b.level || a.moves.length-b.moves.length)
+// One ruler is enough to earn every badge. Dual-ruler cards keep their own checks.
+const journey=playable.filter(m=>!m.pair).sort((a,b)=>a.level-b.level || a.moves.length-b.moves.length)
+const pairs=playable.filter(m=>m.pair)
+const gallery=[...journey,...pairs]
 
 export function Gallery({library,choose,resume,archive}:Props & {archive:()=>void}) {
   const [filter,setFilter]=useState(0)
   const p=library.progress[0], current=p && find(library,p.id)
-  const list=journey.filter(m=>m.id!==current?.id && (filter===0 || (filter===-1 ? !m.card : m.level===filter)))
+  const list=gallery.filter(m=>m.id!==current?.id && (filter===0 || (filter===-2 ? m.pair : filter===-1 ? !m.card : m.level===filter)))
   return <main class="main">
     {current && <Resume m={current} progress={p} action={()=>resume(p)}/>}
     <div class="section-head">
@@ -111,7 +114,6 @@ export function Archive({library,choose,back}:Omit<Props,'resume'> & {back:()=>v
           {items.map(m=><button key={m.id} onClick={()=>choose(m)}>
             <Art model={m}/>
             <b>{m.name}{library.completed.includes(m.id)&&<Check size={15}/>}</b>
-            {m.pending && <span class="tag">待定</span>}
           </button>)}
         </section>
       })}
@@ -149,11 +151,20 @@ export function Quest({library,choose,resume}:Props) {
     <div class="grid">
       {inGroup.map((m,i)=><Tile key={m.id} model={m} choose={choose} library={library} index={i}/>)}
     </div>
+    {level===4 && <>
+      <div class="section-head">
+        <h2>双尺加练</h2>
+        <span class="meta">{pairs.filter(m=>library.completed.includes(m.id)).length} / {pairs.length}</span>
+      </div>
+      <div class="grid">
+        {pairs.map((m,i)=><Tile key={m.id} model={m} choose={choose} library={library} index={i}/>)}
+      </div>
+    </>}
   </main>
 }
 
 export function Success({ model, library, home, again }: { model: Model, library: Library, home:()=>void, again:Choose }) {
-  const next=journey.find(m=>!library.completed.includes(m.id))
+  const next=(model.pair ? pairs : journey).find(m=>!library.completed.includes(m.id))
   return <Dialog label="拼好啦" className="success" onClose={home}>
     <div class="celebrate"><Trophy/><h2>{model.name}拼好啦！</h2></div>
     <Art model={model}/>

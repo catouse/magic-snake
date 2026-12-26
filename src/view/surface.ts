@@ -1,5 +1,6 @@
 import type { Vector3 as V } from 'three'
 import type { Piece } from '../model/snake.ts'
+import { COUNT } from '../model/snake.ts'
 import { faces } from '../model/view.ts'
 
 export const TILE = 192
@@ -18,7 +19,9 @@ export function surfaces(parts: Piece[], right: V, up: V, normal: V, fixed = 0) 
     const depth = part.center.dot(normal) + .0001 * (part.leave.dot(normal) - part.enter.dot(normal))
     for (const { n, side, points } of faces(part)) {
       if (n.dot(normal) < 0.0001) continue
-      const inner = side === 3 && i > 0 || side === 4 && i < parts.length - 1
+      // In an assembly the 36th and 37th pieces belong to different rulers.
+      const inner = side === 3 && i > 0 && i !== COUNT ||
+        side === 4 && i < parts.length - 1 && i+1 !== COUNT
       if (inner && (!fixed || (side === 3 ? i : i+1) !== fixed)) continue
       const shade = .96 + n.dot(up) * .13 - n.dot(right) * .09 - (i < fixed - 1 ? .16 : 0)
       result.push({

@@ -1,7 +1,9 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Expand, Focus, Rotate3D, ZoomIn } from 'lucide-preact'
 import { Quaternion, Vector3 as V } from 'three'
-import { geometry, hinge, QUARTER, rotated, vertices } from '../model/snake.ts'
+import { hinge, QUARTER, rotated, vertices } from '../model/snake.ts'
+import { assemble, shape } from '../model/pair.ts'
+import type { Pair } from '../model/pair.ts'
 import type { Move, Piece, Pose } from '../model/snake.ts'
 import { gripPoint, turnView } from '../model/guide.ts'
 import { bounds, orientation, START_VIEW, toView } from '../model/view.ts'
@@ -13,6 +15,8 @@ type StageProps = {
   pose: Pose
   view?: View
   move?: Move
+  pair?: Pair
+  joining?: boolean
   selected?: number
   previous?: number
   loop?: boolean
@@ -35,6 +39,7 @@ export function Stage(props: StageProps) {
   const latest=useRef(props)
   latest.current=props
   const [close,setClose]=useState(!!props.move && !props.editor)
+  const [adjusted,setAdjusted]=useState(false)
   const control=useRef<{
     load: () => void, loop: () => void, pause: () => void, home: () => void, zoom: (near: boolean) => void
   } | null>(null)
@@ -45,6 +50,7 @@ export function Stage(props: StageProps) {
     const paint=painter(canvas)
     let disposed=false, raf=0, timer=0
     let parts: Piece[]=[], shown: Piece[]=[]
+    let joining: Pair|undefined
     let sample: V[]=[]
     let joint=0, move: Move|undefined, view: View=START_VIEW, preset: View=START_VIEW
     let near=close, zoom=1, shot: Shot
@@ -61,10 +67,10 @@ export function Stage(props: StageProps) {
       const origin=near && pivot ? pivot : full.center
       const scale=(near && pivot ? Math.min(w/9,h/5.2,112) : fullScale)*zoom
       shot={view,origin,scale,width:w,height:h}
-      shown=move ? rotated(parts,move,amount) : parts
+      shown=move ? rotated(parts,move,amount) : joining ? assemble(parts,joining,amount) : parts
       paint.draw(shown,shot,joint)
       const {project}=projection(shot)
-      hits=shown.slice(1).map((_,k)=>project(hinge(shown,k+1).pivot))
+      if (joint) hits=shown.slice(1).map((_,k)=>project(hinge(shown,k+1).pivot))
       ctx.clearRect(0,0,w,h)
       if (!joint || !pivot) return
       const middle=project(pivot)
@@ -147,11 +153,11 @@ export function Stage(props: StageProps) {
       running=false
     }
     function play(){
-      if (!move || disposed || document.hidden || latest.current.still) return
+      if ((!move && !joining) || disposed || document.hidden || latest.current.still) return
       stop()
       amount=0; running=true
       const editor=latest.current.editor
-      const duration=editor ? 380 : Math.abs(move[1])===2 ? 2100 : 1550
+      const duration=editor ? 380 : joining ? 2800 : Math.abs(move![1])===2 ? 2100 : 1550
       redraw()
       const start=performance.now()+(editor ? 0 : 420)
       function tick(now:number){
@@ -169,13 +175,15 @@ export function Stage(props: StageProps) {
     }
     function home(){
       view=preset;zoom=1
+      setAdjusted(false)
       latest.current.onView?.(view)
       redraw()
     }
     function load(){
       stop()
       const p=latest.current
-      parts=geometry(p.pose)
+      parts=shape(p.pose,p.pair)
+      joining=p.joining ? p.pair : undefined
       move=p.move
       joint=p.selected || move?.[0] || 0
       const holdView=(p.editor || p.selected && p.view) && !!sample.length
@@ -187,20 +195,21 @@ export function Stage(props: StageProps) {
       setClose(near)
       sample=parts.flatMap(vertices)
       if (move) for (const t of [.25,.5,.75,1]) sample.push(...rotated(parts,move,t).flatMap(vertices))
-      amount=move?1:0
-      if (move && !p.still) play()
+      if (joining) sample.push(...assemble(parts,joining,0).flatMap(vertices))
+      amount=1
+      if ((move || joining) && !p.still) play()
       else redraw()
     }
     const changeLoop=()=>{
       if (running) return
       clearTimeout(timer)
-      if (latest.current.loop && move && !latest.current.still) play()
+      if (latest.current.loop && (move || joining) && !latest.current.still) play()
     }
     function resume(){
       if(running || disposed || document.hidden) return
       redraw()
       clearTimeout(timer)
-      if(move && latest.current.loop && !latest.current.still) timer=window.setTimeout(play,1400)
+      if((move || joining) && latest.current.loop && !latest.current.still) timer=window.setTimeout(play,1400)
     }
     function pause(){
       if (latest.current.still) {
@@ -240,6 +249,7 @@ export function Stage(props: StageProps) {
         zoom=clamp(zoom*now.distanceTo(other)/Math.max(1,prev.distanceTo(other)),.5,4)
       }
       fingers.set(e.pointerId,now)
+      if (latest.current.pair && drag>4) setAdjusted(true)
       redraw()
     }
     function up(e: PointerEvent) {
@@ -253,6 +263,7 @@ export function Stage(props: StageProps) {
     function wheel(e:WheelEvent){
       e.preventDefault()
       zoom=clamp(zoom*Math.exp(-e.deltaY*.002),.5,4)
+      if (latest.current.pair) setAdjusted(true)
       redraw()
     }
     function hidden(){
@@ -299,7 +310,7 @@ export function Stage(props: StageProps) {
       paint.dispose()
     }
   },[])
-  useLayoutEffect(()=>control.current?.load(),[props.pose.join(''),props.move?.join(','),props.selected,props.replay,props.view?.join(',')])
+  useLayoutEffect(()=>control.current?.load(),[props.pose.join(''),props.pair,props.joining,props.move?.join(','),props.selected,props.replay,props.view?.join(',')])
   useLayoutEffect(()=>control.current?.loop(),[props.loop])
   useLayoutEffect(()=>control.current?.pause(),[props.still])
   const canZoom=!!props.move || !!props.selected
@@ -310,8 +321,8 @@ export function Stage(props: StageProps) {
       {canZoom && <button class="tool" onClick={()=>{control.current?.zoom(!close);setClose(!close)}}>
         {close?<Expand/>:<ZoomIn/>}{close?'看全尺':'看近点'}
       </button>}
-      <button class="tool" onClick={()=>control.current?.home()}><Focus/>回正</button>
+      {(!props.pair || adjusted) && <button class="tool" onClick={()=>control.current?.home()}><Focus/>回正</button>}
     </div>
-    {!props.move && !props.editor && <span class="spin-tip"><Rotate3D/>拖动看背面</span>}
+    {!props.move && !props.joining && !props.editor && <span class="spin-tip"><Rotate3D/>拖动看背面</span>}
   </div>
 }

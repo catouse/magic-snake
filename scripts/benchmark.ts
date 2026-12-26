@@ -4,6 +4,7 @@ import { fixture } from './fixture.ts'
 
 // A 30 s orbit in the real lesson view. Count the overlay repaints as well
 // as frame intervals, so a fast but frozen canvas cannot pass the check.
+const paired=process.argv.includes('--pair')
 for (const profile of ['webkit','chromium','headless-shell']) {
   const engine=profile==='webkit'?webkit:chromium
   const s=await fixture()
@@ -26,11 +27,11 @@ for (const profile of ['webkit','chromium','headless-shell']) {
       await page.getByText('选个造型',{exact:true}).waitFor()
       launches.push(await page.evaluate(()=>Math.round(performance.now())))
     }
-    await tap('恐龙')
+    await tap(paired?'挖掘机，双尺':'恐龙')
     await tap('跟着拼')
     await tap('查看全部步骤')
-    await tap('第 16 步')
-    await page.waitForTimeout(3000)
+    await tap(paired?'两把合起来':'第 16 步')
+    await page.waitForTimeout(paired?3600:3000)
     const canvas=page.locator('.stage canvas[role=img]')
     const box=(await canvas.boundingBox())!
     const x=box.x+box.width/2, y=box.y+box.height/2
@@ -85,10 +86,10 @@ for (const profile of ['webkit','chromium','headless-shell']) {
     console.log(JSON.stringify({profile,browser:browser.version(),bytes:s.size,firstLoad:s.state.bytes,requests:s.state.requests,launches,...stats}))
     assert.ok(stats.draws>=stats.frames,'active orbit must repaint')
     assert.equal(stats.idle,0,'stationary model must stop drawing')
-    await page.getByText('第 16 / 25 步',{exact:true}).waitFor()
+    await page.getByText(paired?'第 40 / 40 步':'第 16 / 25 步',{exact:true}).waitFor()
     if (process.env.SCREENSHOTS) {
       await tap('回正')
-      await page.screenshot({path:process.env.SCREENSHOTS+'/'+profile+'-orbit.png',scale:'css'})
+      await page.screenshot({path:process.env.SCREENSHOTS+'/'+profile+(paired?'-pair':'')+'-orbit.png',scale:'css'})
     }
   } finally {await browser.close();s.close()}
 }

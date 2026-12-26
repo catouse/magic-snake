@@ -2,8 +2,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Eye, Lightbulb, ListOrdered, Pause, Play, Repeat, RotateCcw, RotateCw, ScanLine } from 'lucide-preact'
 import type { Model } from '../data/catalog.ts'
 import type { Progress } from '../storage.ts'
-import { frames, geometry, locate, COUNT } from '../model/snake.ts'
+import { geometry, locate, SHORT_COUNT } from '../model/snake.ts'
 import type { Move, Pose } from '../model/snake.ts'
+import { lessonSteps } from '../model/lesson.ts'
+import type { Step } from '../model/lesson.ts'
 import { basis, bestView } from '../model/view.ts'
 import { countView } from '../model/guide.ts'
 import { Stage } from '../view/Stage.tsx'
@@ -16,8 +18,8 @@ interface LessonProps {
   finish: () => void
   back: () => void
 }
-function Steps({ model, poses, step, select, close }: {
-  model: Model, poses: Pose[], step: number, select: (i: number)=>void, close:()=>void
+function Steps({ model, sequence, step, select, close }: {
+  model: Model, sequence: Step[], step: number, select: (i: number)=>void, close:()=>void
 }) {
   const list=useRef<HTMLDivElement>(null)
   useLayoutEffect(()=>{
@@ -28,9 +30,10 @@ function Steps({ model, poses, step, select, close }: {
   return <Dialog label="选择步骤" className="steps" onClose={close}>
     <h2>选和手里一样的形状</h2>
     <div class="step-list" ref={list}>
-      {poses.map((p,i)=><button key={i} aria-current={step===i?'step':undefined} onClick={()=>select(i)}>
-        <CanvasArt pose={p} view={i===poses.length-1?model.view:bestView(p)}/>
-        {i?'第 '+i+' 步':'从头开始'}
+      {sequence.map(({pose,view,move,pair},i)=><button key={i} aria-current={step===i?'step':undefined} onClick={()=>select(i)}>
+        <CanvasArt pose={pose} pair={pair} view={view??bestView(pose)}/>
+        {!i?'从头开始':pair?'两把合起来':!move?'换 24 段':
+          (model.pair?(pose.length+1)+' 段 · ':'')+'第 '+i+' 步'}
       </button>)}
     </div>
   </Dialog>
@@ -39,7 +42,7 @@ function Steps({ model, poses, step, select, close }: {
 function guideText(pose:Pose,j:number,previous?:number) {
   const {start,distance,direction}=locate(j,previous,pose)
   if (!distance) return '还是这道缝'
-  if (start===0 || start===COUNT) return '从'+(start?'绿':'深蓝')+'头数第 '+distance+' 道缝'
+  if (start===0 || start===pose.length+1) return '从'+(start?'绿':'深蓝')+'头数第 '+distance+' 道缝'
   return (start===previous?'从上次那道缝':'从圆点处')+'往'+(direction>0?'绿':'蓝')+'头数 '+distance+' 道'
 }
 
@@ -47,7 +50,7 @@ function CountSeams({pose,joint,previous,close,replay}:{
   pose:Pose, joint:number, previous?:number, close:()=>void, replay:()=>void
 }) {
   const {start,distance,direction}=locate(joint,previous,pose)
-  const anchor=start>0 && start<COUNT ? start : undefined
+  const anchor=start>0 && start<=pose.length ? start : undefined
   const [number,setNumber]=useState(1)
   const [paused,setPaused]=useState(false)
   const point=start+direction*number
@@ -69,7 +72,7 @@ function CountSeams({pose,joint,previous,close,replay}:{
       <PieceName i={point-1}/><PieceName i={point}/>
       <button class="circle" disabled={done} onClick={()=>{setPaused(true);setNumber(number+1)}} aria-label="数下一道"><ChevronRight/></button>
     </div>
-    <Locator joint={point} previous={anchor}/>
+    <Locator joint={point} previous={anchor} count={pose.length+1}/>
     <div class="pair">
       <button class="secondary" onClick={()=>{if(done)setNumber(1);setPaused(!done && !paused)}}>
         {done?<><RotateCcw/>再数一次</>:paused?<><Play/>接着数</>:<><Pause/>暂停</>}
@@ -92,15 +95,21 @@ function Instruction({ pose, move, previous, count, reverse }: { pose:Pose, move
       <span class="divider"/>
       <PieceName i={j}/>{(d>0)!==!!reverse?<RotateCcw/>:<RotateCw/>}{Math.abs(d)===2?'转半圈':'转一格'}
     </div>
-    {!count && start>0 && start<COUNT && start!==previous?.[0] && <Locator joint={j} previous={start}/>}
+    {!count && start>0 && start<=pose.length && start!==previous?.[0] && <Locator joint={j} previous={start} count={pose.length+1}/>}
   </div>
 }
 
 export function Lesson({ model, progress, change, finish, back }: LessonProps) {
   const {step,mode}=progress
-  const count=model.moves.length
-  const guess=mode==='guess', ready=step===0
-  const poses=useMemo(()=>frames(model.moves),[model.id])
+  const sequence=useMemo(()=>lessonSteps(model),[model])
+  const count=sequence.length-1
+  const {move,pose,pair:joining}=sequence[step]
+  const before=sequence[step-1]
+  const size=pose.length+1, short=size===SHORT_COUNT
+  const guess=mode==='guess', ready=!move && !joining
+  const pair=model.pair
+  const title=guess || !pair ? model.name : joining ? '合起来' :
+    <>{size} 段<span class="part-name"> · {pair.names[short?1:0]}</span></>
   const [loop,setLoop]=useState(false)
   const [replay,setReplay]=useState(0)
   const [steps,setSteps]=useState(false)
@@ -108,15 +117,18 @@ export function Lesson({ model, progress, change, finish, back }: LessonProps) {
   const [counting,setCounting]=useState(false)
   const [reverse,setReverse]=useState(false)
   const [hint,setHint]=useState(0)
-  const hintView=useMemo(()=>hint===count ? model.view : bestView(poses[hint]),[hint,poses])
-  const hintReverse=useMemo(()=>hint>0 && geometry(poses[hint-1])[model.moves[hint-1][0]].enter.dot(basis(hintView).normal)<0,[hintView,hint,poses])
-  const move=model.moves[step-1]
-  const previous=model.moves[step-2]?.[0]
-  const start=move && locate(move[0],previous,poses[step-1]).start
-  const anchor=start>0 && start<COUNT ? start : undefined
-  const axis=useMemo(()=>move && geometry(poses[step-1])[move[0]].enter,[step,poses])
-  const endView=useMemo(()=>step===count ? model.view : bestView(poses[step]), [poses,step])
+  const clue=sequence[hint]
+  const hintView=useMemo(()=>clue.view??bestView(clue.pose),[clue])
+  const hintReverse=useMemo(()=>!!clue.move && geometry(sequence[hint-1].pose)[clue.move[0]].enter.dot(basis(hintView).normal)<0,[hintView,hint,sequence])
+  const previous=before?.move?.[0]
+  const start=move && locate(move[0],previous,before.pose).start
+  const anchor=start && start<size ? start : undefined
+  const axis=useMemo(()=>move && geometry(before.pose)[move[0]].enter,[step,sequence])
+  const endView=useMemo(()=>sequence[step].view??bestView(pose), [sequence,step])
   const comparison=step===count?'对照成品':'这步拼完'
+  const peek=<button class="peek" onClick={()=>setCompare(true)}>
+    <CanvasArt pose={pose} pair={joining} view={endView}/>{comparison}
+  </button>
   function jump(n:number) {
     setSteps(false)
     setHint(0)
@@ -132,27 +144,28 @@ export function Lesson({ model, progress, change, finish, back }: LessonProps) {
   return <main class="workspace">
     <header class="lesson-head">
       <button class="circle" aria-label="返回" onClick={back}><ArrowLeft/></button>
-      <h1>{model.name}</h1>
+      <h1>{title}</h1>
       {guess ? <span class="mode-label"><Eye/>看图挑战</span> :
         <button class="step-button" onClick={showSteps}>
-          {ready?'准备':('第 '+step+' / '+count+' 步')}<ChevronDown size={18}/>
+          {step===0?'准备':('第 '+step+' / '+count+' 步')}<ChevronDown size={18}/>
         </button>}
       <div class="spacer"/>
-      {!guess && <button class="tool" onClick={()=>setLoop(!loop)} aria-pressed={loop}>
-        <Repeat/>循环本步
+      {!guess && <button class="tool loop" onClick={()=>setLoop(!loop)} aria-label="循环本步" aria-pressed={loop}>
+        <Repeat/><span>循环本步</span>
       </button>}
       {guess && <button class="tool" onClick={showSteps}><ListOrdered/>选步骤</button>}
     </header>
     {!guess && <button class="timeline" onClick={showSteps} aria-label="查看全部步骤">
-      {model.moves.map((_,i)=><span key={i} class={i<step?'done':''}/>)}
+      {sequence.slice(1).map((s,i)=><span key={i} class={i<step?'done':''} data-change={!s.move || undefined}/>)}
     </button>}
     {guess ? <>
-      <Stage key="result" pose={poses[count]} view={model.view} label={model.name+'成品'}/>
+      <Stage key="result" pose={sequence[count].pose} pair={pair} view={model.view} label={model.name+'成品'}/>
       {hint>0 && <div class="hint">
-        <button class="hint-pic" aria-label={'跟练第 '+hint+' 步'} onClick={()=>jump(hint)}><CanvasArt pose={poses[hint]} view={hintView}/></button>
+        <button class="hint-pic" aria-label={'跟练第 '+hint+' 步'} onClick={()=>jump(hint)}><CanvasArt pose={clue.pose} pair={clue.pair} view={hintView}/></button>
         <div>
-          <small>提示 {hint} / {count}</small>
-          <Instruction pose={poses[hint-1]} move={model.moves[hint-1]} previous={model.moves[hint-2]} reverse={hintReverse}/>
+          <small>提示 {hint} / {count}{pair && clue.move?' · '+(clue.pose.length+1)+' 段':''}</small>
+          {clue.move ? <Instruction pose={sequence[hint-1].pose} move={clue.move} previous={sequence[hint-1].move} reverse={hintReverse}/> :
+            <div>{clue.pair?.instruction ?? '放好长尺，把 24 段短尺摆直。'}</div>}
         </div>
         <button class="circle" onClick={()=>setHint(hint-1)} aria-label="上一条提示"><ChevronLeft/></button>
         <button class="circle" onClick={()=>setHint(hint+1)} disabled={hint===count} aria-label="下一条提示"><ChevronRight/></button>
@@ -166,44 +179,48 @@ export function Lesson({ model, progress, change, finish, back }: LessonProps) {
       </footer>
     </>: ready ? <>
       <div class="setup-copy">
-        <h2>先把魔尺摆直</h2>
+        <h2>{short?'放好长尺，换 24 段短尺':pair?'先把 36 段长尺摆直':'先把魔尺摆直'}</h2>
         <p>三角面朝上，深蓝头放左边</p>
       </div>
       <div class="start-stage">
-        <Stage key="start" pose={poses[0]} label="魔尺摆直"/>
-        <div class="ends"><PieceName i={0}/><PieceName i={35}/></div>
+        <Stage key="start" pose={pose} label="魔尺摆直"/>
+        <div class="ends"><PieceName i={0}/><PieceName i={size-1}/></div>
+        {short && <button class="peek" onClick={()=>setCompare(true)}>
+          <CanvasArt pose={before.pose} view={before.view!}/>对照长尺
+        </button>}
       </div>
       <footer class="playbar setup">
-        <button class="secondary" onClick={challenge}><Eye/>看图挑战</button>
-        <button class="primary" onClick={()=>jump(1)}>摆好啦<ChevronRight/></button>
+        {short ? <button class="secondary" onClick={()=>jump(step-1)}><ChevronLeft/>上一步</button> :
+          <button class="secondary" onClick={challenge}><Eye/>看图挑战</button>}
+        <button class="primary" onClick={()=>jump(step+1)}>摆好啦<ChevronRight/></button>
       </footer>
     </>:<>
       <div class="start-stage">
-        <Stage key="learn" pose={poses[step-1]} move={move} previous={anchor} replay={replay} loop={loop}
-          still={steps || compare || counting} onView={v=>setReverse(axis.dot(basis(v).normal)<0)}
+        <Stage key={joining?'join':'learn'} pose={joining?pose:before.pose} pair={joining} joining={!!joining}
+          view={joining && (joining.joinView??model.view)} move={move} previous={anchor} replay={replay} loop={loop}
+          still={steps || compare || counting} onView={v=>axis && setReverse(axis.dot(basis(v).normal)<0)}
           label={model.name+'第 '+step+' 步'}/>
-        <button class="peek" onClick={()=>setCompare(true)}>
-          <CanvasArt pose={poses[step]} view={endView}/>{comparison}
-        </button>
+        {!joining && peek}
       </div>
-      <div class="locator-band">
-        <Instruction pose={poses[step-1]} move={move} previous={model.moves[step-2]} reverse={reverse} count={()=>setCounting(true)}/>
-        <Locator joint={move[0]} previous={anchor}/>
-      </div>
+      {move && <div class="locator-band">
+        <Instruction pose={before.pose} move={move} previous={before.move} reverse={reverse} count={()=>setCounting(true)}/>
+        <Locator joint={move[0]} previous={anchor} count={size}/>
+      </div>}
+      {joining && <div class="join-copy"><p>{joining.instruction}</p>{peek}</div>}
       <footer class="playbar">
         <button class="secondary" onClick={()=>jump(step-1)}><ChevronLeft/>上一步</button>
         <button class="secondary" onClick={()=>{setReverse(false);setReplay(x=>x+1)}}><RotateCcw/>重播</button>
         <button class="primary" onClick={step===count?finish:()=>jump(step+1)}>
-          {step===count?<><Check/>我拼好啦</>:<>下一步<ChevronRight/></>}
+          {step===count?<><Check/>我拼好啦</>:<>{pair && step===model.moves.length?'换短尺':step===count-1 && pair?'合起来':'下一步'}<ChevronRight/></>}
         </button>
       </footer>
     </>}
-    {steps && <Steps model={model} poses={poses} step={step} select={jump} close={()=>setSteps(false)}/>}
-    {counting && <CountSeams pose={poses[step-1]} joint={move[0]} previous={previous}
+    {steps && <Steps model={model} sequence={sequence} step={step} select={jump} close={()=>setSteps(false)}/>}
+    {counting && move && <CountSeams pose={before.pose} joint={move[0]} previous={previous}
       close={()=>setCounting(false)} replay={()=>{setCounting(false);setReverse(false);setReplay(x=>x+1)}}/>}
-    {compare && <Dialog label={comparison} onClose={()=>setCompare(false)} className="preview">
-      <h2>{step===count?model.name+'成品':'第 '+step+' 步拼好后'}</h2>
-      <Stage pose={poses[step]} view={endView} label={comparison}/>
+    {compare && <Dialog label={ready?'对照长尺':comparison} onClose={()=>setCompare(false)} className="preview">
+      <h2>{ready?pair?.names[0]:step===count?model.name+'成品':'第 '+step+' 步拼好后'}</h2>
+      <Stage pose={ready?before.pose:pose} pair={joining} view={ready?before.view:endView} label={ready?'对照长尺':comparison}/>
       <button class="secondary" onClick={()=>setCompare(false)}>继续拼</button>
     </Dialog>}
   </main>

@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
 import { ArrowLeft, Check, ChevronRight, Star, X } from 'lucide-preact'
-import { color, colorName, frames, geometry, vertices } from '../model/snake.ts'
+import { color, colorName, frames, vertices, COUNT } from '../model/snake.ts'
 import type { Pose } from '../model/snake.ts'
+import { shape } from '../model/pair.ts'
+import type { Pair } from '../model/pair.ts'
 import { bounds } from '../model/view.ts'
 import type { View } from '../model/view.ts'
 import type { Model } from '../data/catalog.ts'
@@ -41,13 +43,13 @@ export function Dialog({ children, label, onClose, className='' }: {
   </dialog>
 }
 
-export function CanvasArt({ pose, view }: { pose: Pose, view: View }) {
+export function CanvasArt({ pose, view, pair }: { pose: Pose, view: View, pair?: Pair }) {
   const ref=useRef<HTMLCanvasElement>(null)
   useLayoutEffect(()=>{
     const el=ref.current!
     const img=atlas()
     const render=()=>{
-      const parts=geometry(pose)
+      const parts=shape(pose,pair)
       const box=bounds(parts.flatMap(vertices),view)
       snapshot(el.getContext('2d')!,parts,{
         view, origin:box.center, width:el.width, height:el.height,
@@ -57,13 +59,13 @@ export function CanvasArt({ pose, view }: { pose: Pose, view: View }) {
     if (img.naturalWidth) render()
     else img.addEventListener('load',render)
     return ()=>img.removeEventListener('load',render)
-  },[pose.join(''),view.join(',')])
+  },[pose.join(''),view.join(','),pair])
   return <canvas ref={ref} width="480" height="332" class="art" aria-hidden="true"/>
 }
 
 export function Art({ model, reference = false }: { model: Model, reference?: boolean }) {
   if (model.personal) return <CanvasArt pose={frames(model.moves).at(-1)!} view={model.view}/>
-  const original = model.card && (reference || model.pending)
+  const original = model.card && reference
   const src = original ? './cards/'+model.id.slice(5)+'.webp' : './shapes/'+model.id+'.webp'
   return <img src={src} loading="lazy" decoding="async" class={'art'+(original?' reference':'')}
     draggable={false} alt={reference ? model.name+'原卡' : ''}/>
@@ -71,10 +73,10 @@ export function Art({ model, reference = false }: { model: Model, reference?: bo
 
 export function Tile({ model: m, choose, library, index }: { model: Model, choose: Choose, library: Library, index: number }) {
   const done=library.completed.includes(m.id)
-  return <button class={'tile tone-'+index%8+(m.pending?' pending':'')} onClick={()=>choose(m)} aria-label={m.name+(done?'，已拼好':'')+(m.pending?'，待定':'')}>
+  return <button class={'tile tone-'+index%8} onClick={()=>choose(m)} aria-label={m.name+(m.pair?'，双尺':'')+(done?'，已拼好':'')}>
     <div class="tile-meta">
-      {m.card ? <span class="number">{String(m.card).padStart(2,'0')}</span> : <span class="extra-label">{m.personal?'作品':'拓展'}</span>}
-      {done ? <span class="checked"><Check size={17} strokeWidth={3.5}/></span> : m.pending ? <span class="tag">待定</span>:null}
+      {m.card ? <span class="number">{String(m.card).padStart(2,'0')}{m.pair?' · 双尺':''}</span> : <span class="extra-label">{m.personal?'作品':'拓展'}</span>}
+      {done && <span class="checked"><Check size={17} strokeWidth={3.5}/></span>}
     </div>
     <Art model={m}/>
     <div class="tile-label"><b>{m.name}</b><Stars n={m.level}/></div>
@@ -88,16 +90,17 @@ export function LinkButton({ action, children }: { action: () => void, children:
   return <button class="link" onClick={action}>{children}<ChevronRight size={20}/></button>
 }
 
-export function Locator({ joint, pick, previous }: { joint: number, pick?: (j:number)=>void, previous?: number }) {
+export function Locator({ joint, pick, previous, count=COUNT }: { joint: number, pick?: (j:number)=>void, previous?: number, count?: number }) {
   const pos=(joint+1)*20
-  return <svg class={'locator'+(pick?' interactive':'')} role="img" viewBox="0 0 760 64" aria-label={'从深蓝端数第 '+joint+' 道缝'}
+  const width=count*20+40
+  return <svg class={'locator'+(pick?' interactive':'')} role="img" viewBox={'0 0 '+width+' 64'} aria-label={'从深蓝端数第 '+joint+' 道缝'}
     onClick={e=>{
       if(!pick)return
       const bounds=e.currentTarget.getBoundingClientRect()
-      const x=(e.clientX-bounds.left)*760/bounds.width
-      pick(Math.max(1,Math.min(35,Math.round((x-20)/20))))
+      const x=(e.clientX-bounds.left)*width/bounds.width
+      pick(Math.max(1,Math.min(count-1,Math.round((x-20)/20))))
     }}>
-    {Array.from({length:36},(_,i)=>{
+    {Array.from({length:count},(_,i)=>{
       const y=i%2?25:45
       const x=10+20*i
       return <path key={i} d={'M'+x+' '+y+'h40l-20 '+(i%2?20:-20)+'Z'}

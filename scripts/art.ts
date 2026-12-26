@@ -2,7 +2,9 @@ import sharp from 'sharp'
 import { mkdir } from 'node:fs/promises'
 import { Vector3 as V } from 'three'
 import { catalog } from '../src/data/catalog.ts'
-import { COLORS, geometry, frames, vertices } from '../src/model/snake.ts'
+import { COLORS, COUNT, frames, vertices } from '../src/model/snake.ts'
+import type { Piece } from '../src/model/snake.ts'
+import { shape } from '../src/model/pair.ts'
 import { basis, bounds, toView, orientation } from '../src/model/view.ts'
 import type { View } from '../src/model/view.ts'
 import { surfaces, GAP, COLUMN, ROW, TILE } from '../src/view/surface.ts'
@@ -50,8 +52,7 @@ function texture() {
   const use = COLORS.map((_,i)=>[0,1,2].map(k=>`<use xlink:href="#a${i}${k}" x="${k*COLUMN+GAP}" y="${i*ROW+GAP}"/>`).join('')).join('')
   return Buffer.from(svg(3*COLUMN,6*ROW,'<defs>'+symbols+'</defs>'+use))
 }
-function thumbnail(q:number[],view:View) {
-  const p=geometry(q)
+function thumbnail(p:Piece[],view:View,split=false) {
   const {normal: n} = basis(view)
   // Tilt a flat chain slightly. A head-on view of a layered shape can be
   // deliberate: even a small tilt opens gaps in its silhouette.
@@ -63,6 +64,12 @@ function thumbnail(q:number[],view:View) {
   const y=(v:V)=>(b.y1-b.up.dot(v))*scale+4
   let out=''
   for(const f of surfaces(p,b.right,b.up,b.normal)){
+    if (split) {
+      const tone=f.i<COUNT?'#14ac97':'#ffad38'
+      const points=f.points.map(v=>x(v)+','+y(v)).join(' ')
+      out+='<polygon points="'+points+'" fill="'+mix(tone,(f.shade-1)*.6)+'" stroke="'+mix(tone,-.4)+'" stroke-width="3" stroke-linejoin="round"/>'
+      continue
+    }
     const [a,r,,v]=f.points
     const t=f.tri?f.points[2]:v
     const matrix=[(x(r)-x(a))/f.w,(y(r)-y(a))/f.w,(x(t)-x(a))/f.h,(y(t)-y(a))/f.h,x(a),y(a)]
@@ -86,6 +93,7 @@ for (const size of [180,192,512]) {
 await sharp(texture()).webp({lossless:true}).toFile('public/plastic.webp')
 for(const m of catalog) {
   if(!m.moves.length) continue
-  const pose=frames(m.moves).at(-1)!
-  await sharp(thumbnail(pose,m.view)).resize(640,560,{fit:'inside'}).webp({quality:91,alphaQuality:95}).toFile('public/shapes/'+m.id+'.webp')
+  const pieces=shape(frames(m.moves).at(-1)!,m.pair)
+  await sharp(thumbnail(pieces,m.view)).resize(640,560,{fit:'inside'}).webp({quality:91,alphaQuality:95}).toFile('public/shapes/'+m.id+'.webp')
+  if(m.pair) await sharp(thumbnail(pieces,m.view,true)).resize(480,420,{fit:'inside'}).webp({quality:92,alphaQuality:95}).toFile('public/clues/'+m.card+'.webp')
 }

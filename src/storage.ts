@@ -1,4 +1,4 @@
-import { catalog } from './data/catalog.ts'
+import { catalog, stepCount } from './data/catalog.ts'
 import type { Model } from './data/catalog.ts'
 import { replay } from './model/collision.ts'
 import type { Move } from './model/snake.ts'
@@ -71,7 +71,7 @@ export function restore(text: string): Library {
   }
   for (const p of data.progress) {
     const model=find(result,p?.id)
-    if (!model?.moves.length || !Number.isInteger(p.step) || p.step<0 || p.step>model.moves.length ||
+    if (!model?.moves.length || !Number.isInteger(p.step) || p.step<0 || p.step>stepCount(model) ||
       !['learn','guess'].includes(p.mode) || result.progress.some(old=>old.id===p.id)) throw invalid
     result.progress.push({ id:p.id, mode:p.mode, step:p.step })
   }

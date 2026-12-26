@@ -1,5 +1,5 @@
 import { Vector3 as V } from 'three'
-import { geometry, hinge, needsClearance, next, overhang, QUARTER, straight, vertices } from './snake.ts'
+import { COUNT, geometry, hinge, needsClearance, next, overhang, QUARTER, straight, vertices } from './snake.ts'
 import type { Move, Piece, Pose } from './snake.ts'
 
 const EPS = 1e-8
@@ -176,8 +176,8 @@ export function collision(pose: Pose, [j, delta]: Move): [number, number] | null
   return null
 }
 
-export function replay(moves: readonly Move[]) {
-  let pose = straight()
+export function replay(moves: readonly Move[], count=COUNT) {
+  let pose = straight(count)
   for (const move of moves) {
     if (collision(pose, move)) return null
     pose = next(pose, move)

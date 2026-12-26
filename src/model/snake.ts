@@ -1,6 +1,7 @@
 import { Vector3 as Vec } from 'three'
 
 export const COUNT = 36
+export const SHORT_COUNT = 24
 export const QUARTER = Math.PI / 2
 export const COLORS = ['#3059dc', '#f0518c', '#42b9ee', '#ff9825', '#a05adc', '#16c19c']
 export const NAMES = ['深蓝', '粉', '浅蓝', '橙', '紫', '绿']
@@ -9,7 +10,8 @@ export const colorName = (i: number) => NAMES[i % 6]
 
 // Count from the closest landmark. On a tie prefer a physical end.
 export function locate(joint: number, previous?: number, pose?: Pose) {
-  const end=joint<=COUNT/2 ? 0 : COUNT
+  const count=pose ? pose.length+1 : COUNT
+  const end=joint<=count/2 ? 0 : count
   const delta=previous ? Math.abs(joint-previous) : Infinity
   let start=previous && delta<Math.abs(joint-end) ? previous : end
   // A long count through a folded section can take the child around the
@@ -28,15 +30,15 @@ export type Move = readonly [joint: number, turns: Turn]
 export type Pose = readonly number[]
 export type Piece = { center: Vec, enter: Vec, leave: Vec }
 
-export const straight = (): number[] => Array(COUNT - 1).fill(0)
+export const straight = (count=COUNT): number[] => Array(count - 1).fill(0)
 export function next(pose: Pose, [j, delta]: Move) {
   const result = pose.slice()
   result[j - 1] = (result[j - 1] + delta + 4) % 4
   return result
 }
 
-export function frames(moves: readonly Move[]) {
-  const result = [straight()]
+export function frames(moves: readonly Move[], count=COUNT) {
+  const result = [straight(count)]
   for (const move of moves) result.push(next(result[result.length - 1], move))
   return result
 }

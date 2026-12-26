@@ -3,8 +3,13 @@ import assert from 'node:assert/strict'
 import { Vector3 as V } from 'three'
 import { playable } from '../src/data/catalog.ts'
 import { countView, gripPoint, obscured, turnView } from '../src/model/guide.ts'
-import { COUNT, frames, geometry, hinge, locate, rotated, straight } from '../src/model/snake.ts'
+import { COUNT, SHORT_COUNT, frames, geometry, hinge, locate, rotated, straight } from '../src/model/snake.ts'
 import { basis } from '../src/model/view.ts'
+
+const rulers=playable.flatMap(m=>[
+  {name:m.name,moves:m.moves,count:COUNT},
+  ...(m.pair?[{name:m.name+' 短尺',moves:m.pair.moves,count:SHORT_COUNT}]:[])
+])
 
 test('sight lines distinguish the solid and empty halves of a prism', () => {
   const shape = geometry(straight())
@@ -16,8 +21,8 @@ test('sight lines distinguish the solid and empty halves of a prism', () => {
 })
 
 test('a single view shows every seam on the way to each built-in turn', () => {
-  for (const model of playable) {
-    const poses = frames(model.moves)
+  for (const model of rulers) {
+    const poses = frames(model.moves,model.count)
     model.moves.forEach(([j],i)=>{
       const pose = poses[i], parts = geometry(pose), previous = model.moves[i-1]?.[0]
       const { normal } = basis(countView(pose,j,previous))
@@ -26,7 +31,7 @@ test('a single view shows every seam on the way to each built-in turn', () => {
       const visible: V[] = []
       for (let h=0;h<=distance;h++) {
         const k = start + h*direction
-        if (!k || k===COUNT) continue
+        if (!k || k===model.count) continue
         const label = `${model.name}, step ${i+1}, seam ${k}`
         const { pivot } = hinge(parts,k)
         assert.ok(!obscured(parts,k,pivot,normal),label)
@@ -38,8 +43,8 @@ test('a single view shows every seam on the way to each built-in turn', () => {
 })
 
 test('the default camera keeps key points in sight throughout every built-in turn', () => {
-  for (const model of playable) {
-    const poses = frames(model.moves)
+  for (const model of rulers) {
+    const poses = frames(model.moves,model.count)
     model.moves.forEach((move,i)=>{
       const label = `${model.name}, step ${i+1}`
       const j = move[0], parts = geometry(poses[i])

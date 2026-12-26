@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { backup, complete, emptyLibrary, find, personal, restore, saveProgress } from '../src/storage.ts'
 import type { Library, Work } from '../src/storage.ts'
 import { decode } from '../src/data/recipes.ts'
-import { catalog, playable } from '../src/data/catalog.ts'
+import { playable, stepCount } from '../src/data/catalog.ts'
 import { START_VIEW } from '../src/model/view.ts'
 import { frames, geometry, straight } from '../src/model/snake.ts'
 import type { Move, Turn } from '../src/model/snake.ts'
@@ -39,13 +39,12 @@ test('export and restore the complete library into an empty collection', () => {
 
 test('reject corrupt backups and unsupported records before any replacement', () => {
   assert.throws(()=>restore('{无效'))
-  const pending=catalog.find(m=>m.pending)!
   const bad=[
     {version:99}, {format:'other'}, {completed:[work.id,work.id]}, {works:[work,work]},
     {works:[null]}, {works:[{...work,view:[0,0,0,0,0,0]}]}, {works:[{...work,id:'card-1'}]},
     {works:[{...work,moves:[]}]}, {works:[{...work,moves:[[0,1]]}]}, {works:[{...work,moves:[[1,3]]}]},
     {works:[{...work,moves:decode('5= 11= 18= 25=')}]}, {completed:['card-35']},
-    {completed:[pending.id]}, {progress:[sample.progress[1],sample.progress[1]]},
+    {completed:['card-43']}, {progress:[sample.progress[1],sample.progress[1]]},
     {progress:[{...sample.progress[1],step:6}]}, {progress:[{...sample.progress[0],mode:'other'}]}
   ]
   const encoded=backup(sample)
@@ -66,10 +65,26 @@ test('a retracted branch and complete cycles disappear, temporary moves survive'
   assert.deepEqual(simplify(blocked),blocked)
 })
 
-test('every playable route is reversible and leads to a unique valid 36-piece model', () => {
+test('dual and adapted lessons keep independent progress through backup and completion', () => {
+  for (const m of playable.filter(m=>m.pair)) {
+    const single=playable.find(item=>item.variantOf===m.id)!
+    const previous=saveProgress(sample,{id:single.id,mode:'learn',step:2})
+    for (const step of [m.moves.length+1,m.moves.length+2,stepCount(m)]) {
+      const current=saveProgress(previous,{id:m.id,mode:'learn',step})
+      assert.deepEqual(restore(backup(current)),current)
+      const done=complete(current,m.id)
+      assert.deepEqual(done.progress,previous.progress)
+      assert.ok(!done.completed.includes(single.id))
+      assert.deepEqual(restore(backup(done)),done)
+    }
+    assert.throws(()=>restore(backup(saveProgress(previous,{id:m.id,mode:'guess',step:stepCount(m)+1}))),/备份/)
+  }
+})
+
+test('every long ruler is reversible and leads to a unique valid 36-piece model', () => {
   const keys=new Set<string>()
   for (const m of playable) {
-    assert.ok(m.moves.length>0 && !m.pending,m.name)
+    assert.ok(m.moves.length>0,m.name)
     const poses=frames(m.moves)
     const end=replay(m.moves)
     assert.deepEqual(end,poses.at(-1),m.name)
@@ -83,5 +98,4 @@ test('every playable route is reversible and leads to a unique valid 36-piece mo
     assert.deepEqual(replay([...m.moves,...back]),straight(),m.name)
     assert.deepEqual(frames([...m.moves,...back]).slice(m.moves.length),poses.reverse(),m.name)
   }
-  assert.ok(catalog.filter(m=>m.pending).every(m=>!playable.includes(m)))
 })

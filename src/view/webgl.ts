@@ -3,6 +3,7 @@ import {
   OrthographicCamera, Scene, SRGBColorSpace, Texture, WebGLRenderer
 } from 'three'
 import type { Piece } from '../model/snake.ts'
+import { COUNT, SHORT_COUNT } from '../model/snake.ts'
 import { surfaces } from './surface.ts'
 import { atlas, projection } from './draw.ts'
 import type { Shot } from './draw.ts'
@@ -18,9 +19,12 @@ export function webgl(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext) {
   map.anisotropy = Math.min(4,renderer.capabilities.getMaxAnisotropy())
   map.flipY = false
   const geometry = new BufferGeometry()
-  const position = new BufferAttribute(new Float32Array(36*5*6*3),3)
-  const uv = new BufferAttribute(new Float32Array(36*5*6*2),2)
-  const tint = new BufferAttribute(new Float32Array(36*5*6*3),3)
+  // At most one triangle and two rectangular faces point at the camera.
+  // Six vertices per face also leaves room for the exposed axle on a turn.
+  const capacity = (COUNT+SHORT_COUNT)*3*6
+  const position = new BufferAttribute(new Float32Array(capacity*3),3)
+  const uv = new BufferAttribute(new Float32Array(capacity*2),2)
+  const tint = new BufferAttribute(new Float32Array(capacity*3),3)
   geometry.setAttribute('position',position)
   geometry.setAttribute('uv',uv)
   geometry.setAttribute('color',tint)

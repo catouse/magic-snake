@@ -1,6 +1,7 @@
 import type { Move } from '../model/snake.ts'
+import { SHORT_COUNT } from '../model/snake.ts'
+import type { Pair } from '../model/pair.ts'
 import type { View } from '../model/view.ts'
-import { START_VIEW } from '../model/view.ts'
 import { decode } from './recipes.ts'
 
 export interface Model {
@@ -10,16 +11,21 @@ export interface Model {
   moves: Move[]
   view: View
   card?: number
-  pending?: string
+  pair?: Pair
   note?: string
   personal?: boolean
   variantOf?: string
 }
 
-type Row = [key: string, name: string, level: number, recipeOrReason: string, view?: View, note?: string, variantOf?: string]
+export function stepCount(model: Model) {
+  // A paired lesson includes a change of ruler and a final assembly.
+  return model.moves.length + (model.pair ? model.pair.moves.length + 2 : 0)
+}
+
+type Row = [key: string, name: string, level: number, recipe: string, view: View, note?: string, variantOfOrPair?: string | Pair]
+const r = Math.SQRT1_2
 
 // Letter suffixes keep each illustration on a two-picture card independently playable.
-// Unresolved cards carry a visual clue, never a speculative list of moves.
 const rows: Row[] = [
   ["1","鱼",1,"5= 11= 31= 25= 18=",[0,-1,0,-1,0,0],"比对鱼嘴、背鳍与两条尾尖。先折两端，最后合拢中间。"],
   ["2","剑",1,"35+ 27= 25= 24= 22= 17= 13= 11= 10= 8= 18=",[1,0,0,0,-1,0],"核对绿色剑尖、两边的护手和剑柄末端的三角形。"],
@@ -59,12 +65,45 @@ const rows: Row[] = [
   ["34b","领结",4,"1= 3- 4+ 7- 10+ 12+ 13+ 11= 9- 8~ 6+ 5= 14- 15- 18+ 17+ 16~ 19+ 20+ 22- 24+ 25+ 27+ 26= 28- 31+ 30- 29~ 34- 33+ 32= 23- 21=",[0.707,0.707,0.016,0.016,0.016,-1],"独立用 36 段拼出领结。左边粉蓝、右边紫绿、中央橙色接缝和上下缺口均对齐。背面有多种可行绕法。"],
   ["36a","麦克风",4,"1~ 7- 8- 9- 10+ 11+ 12- 13+ 30- 28+ 26- 25+ 24- 22- 21+ 19+ 17- 16+ 15- 14- 18+ 29- 27-",[-0.589,-0.807,-0.024,-0.813,0.58,0.052],"手柄的两列三角、底部深蓝尖角、麦头橙色中心和四个蓝角均与原图相符。"],
   ["36b","音符",4,"34+ 31- 32- 33~ 26- 20- 18- 16+ 1~ 3+ 4~ 10~ 12- 14- 15= 19~ 21+ 23+ 24+ 25= 28- 29-",[-0.06,-0.628,-0.776,0.036,0.783,-0.621],"上方的短钩、竖排六色、下方粉紫橙三个方块和绿角均与卡图相符。"],
-  ["37","火箭",4,"36 段从尾翼向上绕，与 24 段隔行交替。两个绿色端头合成箭尖。"],
-  ["38","外星人",4,"36 段对应头和双臂，24 段对应肚子和双脚。模拟回折时头和腰会卡住。"],
-  ["39","泡泡枪",4,"36 段拼圆头和左握把，24 段拼右握把和长杆。两个深蓝头在中间相接。"],
-  ["40","滑膛枪",4,"36 段拼左边四块斜面，24 段拼握把和右边两排三角。两把尺在握把上方相接。"],
-  ["41","跳楼机",4,"24 段在顶端折回，排成立柱。座舱像是用 36 段拼的，灰色底座怎么接还不确定。"],
-  ["42","挖掘机",4,"36 段拼车身和驾驶室，24 段从驾驶室旁伸出，折成长臂和挖斗。挖斗背面看不清。"],
+  ["37","火箭",4,"35+ 33~ 31~ 29~ 25~ 23- 21~ 20~ 18~ 1~ 4+ 6+ 5~ 8~ 10= 11~ 13- 15~ 16~",[0,0,-1,0,-1,0],
+    "正面按箭尖、六排色块和尾翼推导，背面用能分开拼的折法。",{
+      names:["箭身和尾翼","箭身上半部"], moves:decode("1~ 2~ 4+ 8~ 10+ 12+ 11= 7~ 23+ 21~ 17~ 16~",SHORT_COUNT),
+      origin:[-3,0,0], axes:[[-1,0,0],[0,0,-1]], offset:[0,0,-4],
+      joinView:[0.309017,0,-0.951057,0,-1,0],
+      instruction:"把短尺从右边推过来，让两个绿头拼成箭尖。"
+    }],
+  ["38","外星人",4,"2~ 5- 7= 8~ 10~ 11~ 14- 16- 15~ 35- 32~ 31- 29= 28= 26= 25~ 22- 20- 21~ 19+ 17+ 18=",[0.990369,0.025609,-0.136064,0.023869,-0.999611,-0.014407],
+    "按帽尖、两只手和脚的颜色推导，腰部侧面的斜面与原卡略有不同。",{
+      names:["头和手臂","肚子和双脚"], moves:decode("1~ 4- 6- 5~ 8+ 10+ 9= 7~ 11- 14+ 16+ 15= 18- 23~ 20- 19~ 17~ 13- 12~",SHORT_COUNT),
+      origin:[3,4,-1], axes:[[0,0,-1],[0,-1,0]], offset:[0,3,0],
+      instruction:"把双脚朝下摆好，向上推，让中间的三角形合成方块。"
+    }],
+  ["39","泡泡枪",4,"1= 2= 4= 8= 9= 13= 14+ 15+ 16+ 17- 18+ 20- 19- 21+ 22- 24+ 23+ 25- 26- 28+ 29- 27+ 31- 35+ 34- 33+ 32- 30+",[0.651259,0.758362,0.027364,0.751285,-0.649424,0.117554],
+    "两把手柄朝下，深蓝端在中间相接。圆头背面的折法是推测的。",{
+      names:["圆头和左握把","右握把和长杆"], moves:decode("1= 2= 5= 11= 12= 16=",SHORT_COUNT),
+      origin:[-1,0,0], axes:[[-1,0,0],[0,-1,0]], offset:[0,0,-5],
+      joinView:[0.54922,0.516438,-0.657,0.751285,-0.649424,0.117554],
+      instruction:"长杆朝右，从前往后放，让两个深蓝头贴在一起。"
+    }],
+  ["40","滑膛枪",4,"35- 34~ 32+ 31- 29+ 28+ 24~ 22~ 25~ 21+ 20- 16~ 14~ 13= 10- 30~ 19+ 1+ 2+ 4- 3~ 5- 8+ 7+ 6~ 9~ 11-",[-0.906242,-0.421726,-0.029532,0.010591,-0.092483,0.995658],
+    "按筒身的四块斜面和长杆的两排三角推导，筒身背面与底边可能有差别。",{
+      names:["左边的筒身","握把和长杆"], moves:decode("21~ 15~ 14~ 1~ 7~ 2~",SHORT_COUNT),
+      origin:[.5-2*r,0,-.5-5*r], axes:[[-r,0,-r],[r,0,-r]], offset:[-3,0,0],
+      instruction:"握把朝下，从右边推，把左上角贴进筒身的缺口。"
+    }],
+  ["41","跳楼机",4,"33~ 30~ 16~ 15~ 1~",[-0.567318,-0.547512,-0.615126,-0.78802,0.577828,0.212461],
+    "从底座绿、紫、橙三块推导立柱。座舱背面按正面对称补齐。",{
+      names:["立柱和底座","座舱"], moves:decode("23+ 22+ 19+ 20- 21~ 17+ 16- 14+ 13+ 11+ 10+ 1+ 2+ 5+ 4- 3~ 7+ 8- 9~ 12= 15~",SHORT_COUNT),
+      origin:[.5,1.5+r,0], axes:[[-r,r,0],[0,0,-1]], offset:[-8,8,0],
+      instruction:"让座舱的两边夹住柱顶，沿立柱左边轻轻滑到底。"
+    }],
+  ["42","挖掘机",4,"35+ 34- 30+ 28+ 24~ 22+ 21- 17= 15- 14+ 13- 10+ 11~ 8~ 7~ 1+ 2~ 18~ 33+ 31~ 29= 26~ 25+",[-0.171495,0.713254,0.679601,-0.171401,-0.700902,0.692357],
+    "按绿色斗齿、长臂和车身底边推导，驾驶室后侧与原卡略有不同。",{
+      names:["车身和驾驶室","长臂和挖斗"], moves:decode("23- 22+ 21+ 20- 19+ 17- 18- 16+ 15- 13+ 14+ 12+ 8~ 1- 2~",SHORT_COUNT),
+      origin:[-1,-2,-1], axes:[[-1,0,0],[0,0,-1]], offset:[0,0,3],
+      joinView:[-0.432264,0.685004,0.586445,-0.171401,-0.700902,0.692357],
+      instruction:"挖斗朝左，把长臂下端的深蓝头贴到驾驶室旁的绿头。"
+    }],
   ["square","正方形",1,"9~ 27~ 18~",[1,1,0,-1,1,0],"每 9 段折一次，三个转角让两端在第四个角相遇。"],
   ["heart","爱心",1,"9~ 14~ 18~ 27~ 22~",[1,0,0,0,1,0],"两侧各有一个小尖角，两端在下方贴合。"],
   ["kite","风筝",1,"9~ 13~ 27~ 23~ 18~",[1,0,0,0,1,0],"先留出两条飘带，再把中间折成一个菱形。"],
@@ -101,11 +140,12 @@ const rows: Row[] = [
   ["alien","跳舞外星人",3,"35- 34- 32- 31- 29+ 25~ 27- 28~ 23- 20- 21~ 18= 15- 16~ 12- 9~ 13~ 6+ 1- 2- 3- 4+ 5=",[1,0,0,0,-1,0],"以 38 号为原型，保留三角帽和高举的右手，改成一手向下、双脚分开的姿势。","card-38"]
 ]
 
-export const catalog: Model[] = rows.map(([key, name, level, text, view, note, variantOf]) => {
+export const catalog: Model[] = rows.map(([key, name, level, text, view, note, extra]) => {
   const card = parseInt(key, 10) || undefined
   return {
-    id: card ? 'card-' + key : key, name, level, card, note, variantOf,
-    moves: view ? decode(text) : [], pending: view ? undefined : text, view: view ?? START_VIEW
+    id: card ? 'card-' + key : key, name, level, card, note, view, moves: decode(text),
+    variantOf: typeof extra === 'string' ? extra : undefined,
+    pair: typeof extra === 'object' ? extra : undefined
   }
 })
 export const playable = catalog.filter(m => m.moves.length)
