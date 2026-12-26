@@ -31,6 +31,7 @@ for (const profile of ['webkit','chromium','headless-shell']) {
     await tap('跟着拼')
     await tap('查看全部步骤')
     await tap(paired?'两把合起来':'第 16 步')
+    if (!paired) await tap('继续')
     await page.locator('.start-stage.orienting').waitFor({state:'detached'})
     await page.waitForTimeout(paired?3600:3000)
     const canvas=page.locator('.stage canvas[role=img]')

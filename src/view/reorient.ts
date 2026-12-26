@@ -41,13 +41,12 @@ export function reorient(from:Shot, target:View, points:Vector3[], continuous:bo
     if (other.shortest>path.shortest*1.1) path=other
   }
 
-  // Fix the scale for the entire arc, with space for the corner buttons.
-  // Check the current frame as well in case an extremum fell between samples.
+  // Keep the ruler in frame throughout the arc, with room for the controls.
   function fit(shot:Shot, width=path.width, height=path.height) {
     const margin=Math.min(60,shot.height*.18)
-    return Math.max(.1,Math.min((shot.width-56)/Math.max(path.width,width),
-      (shot.height-2*margin)/Math.max(path.height,height)))
+    return Math.max(.1,Math.min((shot.width-56)/width,(shot.height-2*margin)/height))
   }
+  const alignedBounds=bounds(points,target)
   const {center,normal}=bounds(points,from.view)
   const offset=center.sub(from.origin).cross(normal).length()*from.scale
   const pullBack=continuous && (offset>1 || Math.abs(from.scale-fit(from))>.001) ? 420 : 0
@@ -56,12 +55,17 @@ export function reorient(from:Shot, target:View, points:Vector3[], continuous:bo
   const approach=aligned+180
   const duration=approach+420
 
-  function frame(ms:number, dest:Shot):Shot {
+  function frame(ms:number, dest:Shot, magnification=1):Shot {
     if (ms>=duration) return dest
     const t=Math.max(0,Math.min(1,(ms-pullBack)/turn))
-    const view=t===0 ? from.view : t===1 ? target : path.at(ease(t))
+    // Once aligned the child can inspect the whole ruler before zooming in.
+    const view=t===0 ? from.view : t===1 ? dest.view : path.at(ease(t))
     const b=bounds(points,view)
-    const full={...dest,view,origin:b.center,scale:fit(dest,b.width,b.height)}
+    // A vertical sweep can make a horizontal ruler tiny in landscape.
+    // Ease back to a readable whole-ruler view as the rotation slows.
+    const wide=fit(dest), final=fit(dest,alignedBounds.width,alignedBounds.height)
+    const scale=wide+(final-wide)*ease(Math.max(0,(t-.7)/.3))
+    const full={...dest,view,origin:b.center,scale:Math.min(scale,fit(dest,b.width,b.height))*magnification}
     if (ms<pullBack) return zoom(from,full,ease(ms/pullBack))
     if (ms>approach) return zoom(full,dest,ease((ms-approach)/(duration-approach)))
     return full

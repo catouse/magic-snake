@@ -87,6 +87,10 @@ try {
       if (changed) {
         rotations++
         await page.clock.fastForward(3200)
+        const resume=page.locator('.playbar .primary')
+        assert.equal(await resume.textContent(),'继续',m.name+' '+i)
+        await resume.dispatchEvent('click')
+        await page.clock.fastForward(650)
       }
       view=next
       await page.clock.fastForward(460)
@@ -100,12 +104,13 @@ try {
         const rect=action.getBoundingClientRect()
         const visible=rect.right<=innerWidth+1 && rect.bottom<=innerHeight+1 && rect.height>=40
         const pieces=document.querySelectorAll('.locator path').length
-        return {label,visible,marked:middle.data.some(x=>x>0),pieces:pieces?pieces-3:0,text:action.textContent}
+        const settled=!document.querySelector('.orienting') && !document.querySelector('.playbar')!.textContent?.includes('暂停')
+        return {label,visible,settled,marked:middle.data.some(x=>x>0),pieces:pieces?pieces-3:0,text:action.textContent}
       })
       const swap=!!m.pair && i===m.moves.length+1, join=!!m.pair && i===count
       const pieces=join||swap ? 0 : i>m.moves.length ? 24 : 36
       const text=i===count?'我拼好啦':swap?'摆好啦':!m.pair?'下一步':i===m.moves.length?'换短尺':i===count-1?'合起来':'下一步'
-      assert.deepEqual(result,{label:'第 '+i+' / '+count+' 步',visible:true,marked:!!pieces,pieces,text},m.name+' '+i)
+      assert.deepEqual(result,{label:'第 '+i+' / '+count+' 步',visible:true,settled:true,marked:!!pieces,pieces,text},m.name+' '+i)
       steps++
       if (i<count) await page.locator('.playbar .primary').dispatchEvent('click')
     }

@@ -12,20 +12,24 @@ import { atlas, painter, projection } from './draw.ts'
 import type { Shot } from './draw.ts'
 import { reorient } from './reorient.ts'
 
+export type Phase = 'turning' | 'waiting' | 'approaching' | 'playing' | 'idle'
+
 type StageProps = {
   pose: Pose
   view?: View
   tiltFlat?: boolean
   move?: Move
   step?: number
-  onOrient?: (active: boolean) => void
+  speed?: number
+  pauseAfterTurn?: boolean
+  paused?: boolean
+  onPhase?: (phase: Phase) => void
   pair?: Pair
   joining?: boolean
   selected?: number
   previous?: number
   loop?: boolean
   replay?: number
-  still?: boolean
   editor?: boolean
   onPick?: (j: number) => void
   onFinish?: () => void
@@ -45,7 +49,7 @@ export function Stage(props: StageProps) {
   const [close,setClose]=useState(!!props.move && !props.editor)
   const [adjusted,setAdjusted]=useState(false)
   const control=useRef<{
-    load: () => void, loop: () => void, pause: () => void, home: () => void, zoom: (near: boolean) => void
+    load: () => void, loop: () => void, sync: () => void, home: () => void, zoom: (near: boolean) => void
   } | null>(null)
 
   useLayoutEffect(()=>{
@@ -59,8 +63,8 @@ export function Stage(props: StageProps) {
     let joint=0, move: Move|undefined, view: View=START_VIEW, preset: View=START_VIEW
     let near=close, zoom=1, shot: Shot
     let step: number|undefined, turn: ReturnType<typeof reorient>
-    let elapsed=0
-    let running=false, waitForRelease=false, amount=0
+    let phase:Phase='idle', elapsed=0, last=0, duration=0, amount=0
+    let waitForRelease=false, contextLost=false
     let w=0,h=0
     let hits: V[]=[]
     const fingers=new Map<number,V>()
@@ -72,8 +76,8 @@ export function Stage(props: StageProps) {
       const pivot=joint?hinge(parts,joint).pivot:null
       const origin=near && pivot ? pivot : full.center
       shot={view,origin,scale:(near && pivot ? Math.min(w/9,h/5.2,112) : fullScale)*zoom,width:w,height:h}
-      if (turn) shot=turn.frame(elapsed,shot)
-      const turning=turn && elapsed<turn.aligned
+      if (turn) shot=turn.frame(elapsed,shot,zoom)
+      const turning=phase==='turning'
       shown=move ? rotated(parts,move,amount) : joining ? assemble(parts,joining,amount) : parts
       paint.draw(shown,shot,turning ? 0 : joint)
       // The overlay stays empty until the new seam comes into view.
@@ -158,65 +162,87 @@ export function Stage(props: StageProps) {
       ctx.setTransform(ratio,0,0,ratio,0,0)
       redraw()
     }
-    function stop(){
+    function cancel(){
       cancelAnimationFrame(raf)
       clearTimeout(timer)
-      running=waitForRelease=false
-      if (turn) {
-        turn=undefined
-        if (!disposed) latest.current.onOrient?.(false)
-      }
     }
-    function orient(path:NonNullable<typeof turn>){
-      turn=path
-      elapsed=amount=0
-      running=true
-      latest.current.onOrient?.(true)
+    function setPhase(next:Phase){
+      phase=next
+      latest.current.onPhase?.(next)
+    }
+    // A single clock drives both the camera and the hinge. Resuming starts
+    // from the last painted instant, ignoring time spent in a dialog or away.
+    function sync(){
+      cancel()
+      const p=latest.current
+      if (disposed || contextLost || document.hidden || p.paused || waitForRelease) return
+      if (phase==='idle') {
+        if (p.loop && (move || joining)) timer=window.setTimeout(play,1400/(p.speed??1))
+        return
+      }
+      if (phase==='waiting') setPhase('approaching')
+      last=performance.now()
+      raf=requestAnimationFrame(tick)
+    }
+    function waitAtAngle(){
+      cancel()
+      elapsed=turn!.aligned
+      setPhase('waiting')
       redraw()
-      const start=performance.now()
-      function tick(now:number){
-        elapsed=Math.max(0,now-start)
-        if (elapsed>=path.duration) { play();return }
+    }
+    function tick(now:number){
+      const p=latest.current
+      elapsed+=Math.max(0,now-last)*(p.speed??1)
+      last=now
+      if (turn) {
+        // Stop exactly at the wide shot, even if a slow frame would skip it.
+        if (phase==='turning' && elapsed>=turn.aligned) {
+          if (p.pauseAfterTurn) {waitAtAngle();return}
+          setPhase('approaching')
+        }
+        if (elapsed>=turn.duration) {play();return}
         redraw()
-        raf=requestAnimationFrame(tick)
+      } else if (elapsed>=0) {
+        const t=Math.min(1,elapsed/duration)
+        amount=t*t*(3-2*t)
+        redraw()
+        if (t===1) {
+          setPhase('idle')
+          p.onFinish?.()
+          sync()
+          return
+        }
       }
       raf=requestAnimationFrame(tick)
     }
     function play(){
-      if ((!move && !joining) || disposed || document.hidden || latest.current.still) return
-      stop()
-      amount=0; running=true
+      turn=undefined
+      amount=0
       const editor=latest.current.editor
-      const duration=editor ? 380 : joining ? 2800 : Math.abs(move![1])===2 ? 2100 : 1550
+      duration=editor ? 380 : joining ? 2800 : Math.abs(move![1])===2 ? 2100 : 1550
+      elapsed=editor ? 0 : -420
+      setPhase('playing')
       redraw()
-      const start=performance.now()+(editor ? 0 : 420)
-      function tick(now:number){
-        const t=clamp((now-start)/duration,0,1)
-        amount=t*t*(3-2*t)
-        redraw()
-        if (t<1) raf=requestAnimationFrame(tick)
-        else {
-          running=false
-          latest.current.onFinish?.()
-          if (latest.current.loop) timer=window.setTimeout(play,1400)
-        }
-      }
-      timer=window.setTimeout(()=>{raf=requestAnimationFrame(tick)},Math.max(0,start-performance.now()-10))
+      sync()
     }
     function home(){
       view=preset;zoom=1
       setAdjusted(false)
       latest.current.onView?.(view)
-      if (turn) play()
-      else redraw()
+      if (phase==='turning') {
+        if (latest.current.pauseAfterTurn) waitAtAngle()
+        else play()
+      } else redraw()
     }
     function load(){
       const p=latest.current
       const changing=step!==undefined && p.step!==undefined && p.step!==step
       const sequential=p.step!==undefined && step===p.step-1
       const wasSetup=!move && !joining
+      const repeat=!changing && (phase==='turning' || phase==='waiting') ? turn : undefined
       step=p.step
-      stop()
+      cancel()
+      waitForRelease=false
       parts=shape(p.pose,p.pair)
       joining=p.joining ? p.pair : undefined
       move=p.move
@@ -230,34 +256,28 @@ export function Stage(props: StageProps) {
       else if (move && !p.editor && wasSetup) near=true
       setClose(near)
       sample=parts.flatMap(vertices)
-      const path=changing && shot && move && !p.still && !document.hidden && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-        ? reorient(shot,preset,sample.slice(),sequential) : undefined
+      turn=changing && shot && move && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? reorient(shot,preset,sample.slice(),sequential) : repeat
       if (move) for (const t of [.25,.5,.75,1]) sample.push(...rotated(parts,move,t).flatMap(vertices))
       if (joining) sample.push(...assemble(parts,joining,0).flatMap(vertices))
-      amount=1
-      if (path) orient(path)
-      else if ((move || joining) && !p.still) play()
-      else redraw()
+      if (turn) {
+        elapsed=amount=0
+        setPhase('turning')
+        redraw()
+        sync()
+      } else if (move || joining) play()
+      else {
+        amount=1
+        setPhase('idle')
+        redraw()
+      }
     }
     const changeLoop=()=>{
-      if (running) return
+      if (phase!=='idle') return
       clearTimeout(timer)
-      if (latest.current.loop && (move || joining) && !latest.current.still) play()
+      if (latest.current.loop && (move || joining)) play()
     }
-    function resume(){
-      if(running || disposed || document.hidden) return
-      redraw()
-      clearTimeout(timer)
-      if((move || joining) && latest.current.loop && !latest.current.still) timer=window.setTimeout(play,1400)
-    }
-    function pause(){
-      if (latest.current.still) {
-        stop()
-        amount=1
-        redraw()
-      } else resume()
-    }
-    control.current={load,loop:changeLoop,pause,home,zoom(n){near=n;zoom=1;redraw()}}
+    control.current={load,loop:changeLoop,sync,home,zoom(n){near=n;zoom=1;redraw()}}
     const positions = (e:PointerEvent)=>{
       const rect=root.getBoundingClientRect()
       return new V(e.clientX-rect.left,e.clientY-rect.top,0)
@@ -270,13 +290,14 @@ export function Stage(props: StageProps) {
       fingers.set(e.pointerId,positions(e))
     }
     function interrupt(){
-      if (!turn) return
+      if (phase!=='turning') return
       view=shot.view
-      stop()
       latest.current.onView?.(view)
-      // Let the child choose the angle before the hinge starts moving.
-      if (fingers.size) running=waitForRelease=true
-      else play()
+      if (latest.current.pauseAfterTurn) waitAtAngle()
+      else {
+        waitForRelease=fingers.size>0
+        play()
+      }
     }
     function motion(e: PointerEvent){
       const prev=fingers.get(e.pointerId)
@@ -304,8 +325,8 @@ export function Stage(props: StageProps) {
     }
     function up(e: PointerEvent) {
       if (!fingers.delete(e.pointerId)) return
-      if (waitForRelease && !fingers.size) { play();return }
-      if (e.type!=='pointerup' || drag>7 || !latest.current.onPick || running) return
+      if (waitForRelease && !fingers.size) { waitForRelease=false;sync();return }
+      if (e.type!=='pointerup' || drag>7 || !latest.current.onPick || phase!=='idle') return
       if (performance.now()-pressed>900) return
       const pos=positions(e)
       const nearest=hits.map((p,i)=>({i:i+1,d:Math.hypot(p.x-pos.x,p.y-pos.y),z:p.z}))
@@ -319,28 +340,31 @@ export function Stage(props: StageProps) {
       if (latest.current.pair) setAdjusted(true)
       redraw()
     }
-    function hidden(){
-      if(document.hidden) {
-        stop()
-        amount=1
-        latest.current.onFinish?.()
+    function visibility(){
+      if (document.hidden || contextLost) {
         fingers.clear()
-      } else resume()
+        waitForRelease=false
+        if (latest.current.editor && phase!=='idle') {
+          amount=1
+          setPhase('idle')
+          latest.current.onFinish?.()
+        }
+      } else redraw()
+      sync()
     }
     function lost(e:Event){
       e.preventDefault()
-      stop()
-      amount=1
-      latest.current.onFinish?.()
+      contextLost=true
+      visibility()
     }
-    function restored(){queueMicrotask(resume)}
+    function restored(){contextLost=false;queueMicrotask(visibility)}
     top.addEventListener('pointerdown',down)
     top.addEventListener('pointermove',motion)
     top.addEventListener('pointerup',up)
     top.addEventListener('pointercancel',up)
     top.addEventListener('lostpointercapture',up)
     top.addEventListener('wheel',wheel,{passive:false})
-    document.addEventListener('visibilitychange',hidden)
+    document.addEventListener('visibilitychange',visibility)
     canvas.addEventListener('webglcontextlost',lost)
     canvas.addEventListener('webglcontextrestored',restored)
     const observer=new ResizeObserver(resize)
@@ -348,9 +372,9 @@ export function Stage(props: StageProps) {
     atlas().addEventListener('load',redraw)
     resize()
     return ()=>{
-      disposed=true;stop();observer.disconnect()
+      disposed=true;cancel();observer.disconnect()
       control.current=null
-      document.removeEventListener('visibilitychange',hidden)
+      document.removeEventListener('visibilitychange',visibility)
       atlas().removeEventListener('load',redraw)
       top.removeEventListener('pointerdown',down)
       top.removeEventListener('pointermove',motion)
@@ -365,7 +389,7 @@ export function Stage(props: StageProps) {
   },[])
   useLayoutEffect(()=>control.current?.load(),[props.step,props.pose.join(''),props.pair,props.joining,props.move?.join(','),props.selected,props.replay,props.view?.join(','),props.tiltFlat])
   useLayoutEffect(()=>control.current?.loop(),[props.loop])
-  useLayoutEffect(()=>control.current?.pause(),[props.still])
+  useLayoutEffect(()=>control.current?.sync(),[props.paused,props.speed])
   const canZoom=!!props.move || !!props.selected
   return <div class="stage" ref={host}>
     <canvas ref={model} aria-hidden="true" />

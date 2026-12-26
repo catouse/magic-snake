@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
-import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Eye, Lightbulb, ListOrdered, Pause, Play, Repeat, Rotate3D, RotateCcw, RotateCw, ScanLine } from 'lucide-preact'
+import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Eye, Gauge, Lightbulb, ListOrdered, Pause, Play, Repeat, Rotate3D, RotateCcw, RotateCw, ScanLine } from 'lucide-preact'
 import type { Model } from '../data/catalog.ts'
 import type { Progress } from '../storage.ts'
 import { geometry, locate, SHORT_COUNT } from '../model/snake.ts'
@@ -9,6 +9,7 @@ import type { Step } from '../model/lesson.ts'
 import { basis, bestView } from '../model/view.ts'
 import { countView } from '../model/guide.ts'
 import { Stage } from '../view/Stage.tsx'
+import type { Phase } from '../view/Stage.tsx'
 import { CanvasArt, Dialog, Locator, PieceName } from './Common.tsx'
 
 interface LessonProps {
@@ -18,6 +19,24 @@ interface LessonProps {
   finish: () => void
   back: () => void
 }
+
+const speeds=[.5,.75,1,1.5,2]
+const playbackKey='magic-snake-36:playback'
+const cues:Partial<Record<Phase,string>>={
+  turning:'先转整把魔尺',
+  waiting:'对好角度，点「继续」',
+  approaching:'看这道缝'
+}
+
+function readPlayback(){
+  try {
+    const saved=JSON.parse(localStorage.getItem(playbackKey)??'null')
+    if (speeds.includes(saved?.speed) && typeof saved?.pauseAfterTurn==='boolean')
+      return {speed:Number(saved.speed),pauseAfterTurn:Boolean(saved.pauseAfterTurn)}
+  } catch { /* Storage can be unavailable in private browsing. */ }
+  return {speed:1,pauseAfterTurn:true}
+}
+
 function Steps({ model, sequence, step, select, close }: {
   model: Model, sequence: Step[], step: number, select: (i: number)=>void, close:()=>void
 }) {
@@ -82,7 +101,7 @@ function CountSeams({pose,joint,previous,close,replay}:{
   </Dialog>
 }
 
-function Instruction({ pose, move, previous, count, reverse, orienting }: { pose:Pose, move: Move, previous?: Move, count?:()=>void, reverse?:boolean, orienting?:boolean }) {
+function Instruction({ pose, move, previous, count, reverse, cue }: { pose:Pose, move: Move, previous?: Move, count?:()=>void, reverse?:boolean, cue?:string }) {
   const [j,d]=move
   const guide=guideText(pose,j,previous?.[0])
   const {start}=locate(j,previous?.[0],pose)
@@ -90,7 +109,7 @@ function Instruction({ pose, move, previous, count, reverse, orienting }: { pose
     {count && j!==previous?.[0] ?
       <button class="guide" onClick={count} aria-label="数一数">{guide}<ScanLine size={20}/></button> :
       <div>{guide}</div>}
-    {orienting ? <div class="action-copy" role="status"><Rotate3D/>先转整把魔尺</div> : <div class="action-copy">
+    {cue ? <div class="action-copy" role="status"><Rotate3D/>{cue}</div> : <div class="action-copy">
       <PieceName i={j-1}/>握住
       <span class="divider"/>
       <PieceName i={j}/>{(d>0)!==!!reverse?<RotateCcw/>:<RotateCw/>}{Math.abs(d)===2?'转半圈':'转一格'}
@@ -116,7 +135,13 @@ export function Lesson({ model, progress, change, finish, back }: LessonProps) {
   const [compare,setCompare]=useState(false)
   const [counting,setCounting]=useState(false)
   const [reverse,setReverse]=useState(false)
-  const [orienting,setOrienting]=useState(false)
+  const [playback,setPlayback]=useState(readPlayback)
+  const [settings,setSettings]=useState(false)
+  const [paused,setPaused]=useState(false)
+  const [phase,setPhase]=useState<Phase>('idle')
+  const turning=phase==='turning' || phase==='waiting'
+  const replayLabel=turning?'重看转向':'重播'
+  const cue=cues[phase]
   const [hint,setHint]=useState(0)
   const clue=sequence[hint]
   const hintView=useMemo(()=>clue.view??bestView(clue.pose),[clue])
@@ -130,12 +155,19 @@ export function Lesson({ model, progress, change, finish, back }: LessonProps) {
   const peek=<button class="peek" onClick={()=>setCompare(true)}>
     <CanvasArt pose={pose} pair={joining} view={endView}/>{comparison}
   </button>
+  function configure(next:typeof playback) {
+    setPlayback(next)
+    try { localStorage.setItem(playbackKey,JSON.stringify(next)) } catch { /* Keep the current lesson usable. */ }
+  }
+  function replayStep() {
+    setPaused(false)
+    setReverse(false)
+    setReplay(x=>x+1)
+  }
   function jump(n:number) {
     setSteps(false)
     setHint(0)
-    setReverse(false)
-    setOrienting(false)
-    setReplay(x=>x+1)
+    replayStep()
     change({id:model.id,step:n,mode:'learn'})
   }
   function challenge() {
@@ -152,9 +184,14 @@ export function Lesson({ model, progress, change, finish, back }: LessonProps) {
           {step===0?'准备':('第 '+step+' / '+count+' 步')}<ChevronDown size={18}/>
         </button>}
       <div class="spacer"/>
-      {!guess && <button class="tool loop" onClick={()=>setLoop(!loop)} aria-label="循环本步" aria-pressed={loop}>
-        <Repeat/><span>循环本步</span>
-      </button>}
+      {!guess && <>
+        <button class="tool speed" aria-label="播放速度" aria-description={playback.speed+' 倍'} aria-haspopup="dialog" onClick={()=>setSettings(true)}>
+          <Gauge/>{playback.speed}×<ChevronDown/>
+        </button>
+        <button class="tool loop" onClick={()=>{setLoop(!loop);if (phase==='idle') setPaused(false)}} aria-label="循环本步" aria-pressed={loop}>
+          <Repeat/><span>循环本步</span>
+        </button>
+      </>}
       {guess && <button class="tool" onClick={showSteps}><ListOrdered/>选步骤</button>}
     </header>
     {!guess && <button class="timeline" onClick={showSteps} aria-label="查看全部步骤">
@@ -184,10 +221,12 @@ export function Lesson({ model, progress, change, finish, back }: LessonProps) {
         <h2>{short?'放好长尺，换 24 段短尺':pair?'先把 36 段长尺摆直':'先把魔尺摆直'}</h2>
         <p>三角面朝上，深蓝头放左边</p>
       </div>}
-      <div class={orienting?'start-stage orienting':'start-stage'}>
+      <div class={cue?'start-stage orienting':'start-stage'}>
         <Stage key={joining?'join':size} step={step} pose={move?before.pose:pose} pair={joining} joining={!!joining}
           view={joining && (joining.joinView??model.view)} move={move} previous={anchor} replay={replay} loop={loop}
-          still={steps || compare || counting} onOrient={setOrienting} onView={v=>axis && setReverse(axis.dot(basis(v).normal)<0)}
+          {...playback} paused={paused || steps || compare || counting || settings}
+          onPhase={next=>{setPhase(next);if (next==='waiting') setPaused(true)}}
+          onView={v=>axis && setReverse(axis.dot(basis(v).normal)<0)}
           label={ready?'魔尺摆直':model.name+'第 '+step+' 步'}/>
         {ready && <div class="ends"><PieceName i={0}/><PieceName i={size-1}/></div>}
         {ready && short && <button class="peek" onClick={()=>setCompare(true)}>
@@ -196,7 +235,7 @@ export function Lesson({ model, progress, change, finish, back }: LessonProps) {
         {move && peek}
       </div>
       {move && <div class="locator-band">
-        <Instruction pose={before.pose} move={move} previous={before.move} reverse={reverse} orienting={orienting} count={()=>setCounting(true)}/>
+        <Instruction pose={before.pose} move={move} previous={before.move} reverse={reverse} cue={cue} count={()=>setCounting(true)}/>
         <Locator joint={move[0]} previous={anchor} count={size}/>
       </div>}
       {joining && <div class="join-copy"><p>{joining.instruction}</p>{peek}</div>}
@@ -204,17 +243,31 @@ export function Lesson({ model, progress, change, finish, back }: LessonProps) {
         {short ? <button class="secondary" onClick={()=>jump(step-1)}><ChevronLeft/>上一步</button> :
           <button class="secondary" onClick={challenge}><Eye/>看图挑战</button>}
         <button class="primary" onClick={()=>jump(step+1)}>摆好啦<ChevronRight/></button>
-      </footer> : <footer class="playbar">
+      </footer> : <footer class="playbar playback">
         <button class="secondary" onClick={()=>jump(step-1)}><ChevronLeft/>上一步</button>
-        <button class="secondary" onClick={()=>{setReverse(false);setReplay(x=>x+1)}}><RotateCcw/>重播</button>
-        <button class="primary" onClick={step===count?finish:()=>jump(step+1)}>
+        <button class="secondary replay" onClick={replayStep} aria-label={replayLabel}><RotateCcw/><span>{replayLabel}</span></button>
+        {(phase!=='idle' || loop) && <button class={paused?'primary':'secondary'} onClick={()=>setPaused(!paused)}>
+          {paused?<><Play/>继续</>:<><Pause/>暂停</>}
+        </button>}
+        <button class={paused?'secondary':'primary'} onClick={step===count?finish:()=>jump(step+1)}>
           {step===count?<><Check/>我拼好啦</>:<>{pair && step===model.moves.length?'换短尺':step===count-1 && pair?'合起来':'下一步'}<ChevronRight/></>}
         </button>
       </footer>}
     </>}
+    {settings && <Dialog label="播放速度" onClose={()=>setSettings(false)} className="playback-settings">
+      <h2>播放速度</h2>
+      <div class="speeds">
+        {speeds.map(speed=><button key={speed} class="tool" aria-pressed={playback.speed===speed}
+          onClick={()=>{configure({...playback,speed});setSettings(false)}}>{speed}×</button>)}
+      </div>
+      <label class="turn-stop">转到位后暂停
+        <input type="checkbox" role="switch" checked={playback.pauseAfterTurn}
+          onChange={e=>configure({...playback,pauseAfterTurn:e.currentTarget.checked})}/>
+      </label>
+    </Dialog>}
     {steps && <Steps model={model} sequence={sequence} step={step} select={jump} close={()=>setSteps(false)}/>}
     {counting && move && <CountSeams pose={before.pose} joint={move[0]} previous={previous}
-      close={()=>setCounting(false)} replay={()=>{setCounting(false);setReverse(false);setReplay(x=>x+1)}}/>}
+      close={()=>setCounting(false)} replay={()=>{setCounting(false);if (turning) setPaused(false);else replayStep()}}/>}
     {compare && <Dialog label={ready?'对照长尺':comparison} onClose={()=>setCompare(false)} className="preview">
       <h2>{ready?pair?.names[0]:step===count?model.name+'成品':'第 '+step+' 步拼好后'}</h2>
       <Stage pose={ready?before.pose:pose} pair={joining} view={ready?before.view:endView}
