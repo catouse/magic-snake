@@ -8,12 +8,12 @@ export const GAP = 4
 export const ROW = TILE * 1.5 + 2 * GAP
 export const COLUMN = TILE + 2 * GAP
 export type Face = {
-  i: number, points: V[], normal: V, shade: number, depth: number,
+  i: number, points: V[], normal: V, depth: number,
   sx: number, sy: number, w: number, h: number, tri: boolean, inner: boolean
 }
 
 // Atlas columns contain the triangular side, the long face and the joint cap.
-export function surfaces(parts: Piece[], right: V, up: V, normal: V, fixed = 0) {
+export function surfaces(parts: Piece[], normal: V, fixed = 0) {
   const result: Face[] = []
   parts.forEach((part, i) => {
     const depth = part.center.dot(normal) + .0001 * (part.leave.dot(normal) - part.enter.dot(normal))
@@ -23,9 +23,8 @@ export function surfaces(parts: Piece[], right: V, up: V, normal: V, fixed = 0) 
       const inner = side === 3 && i > 0 && i !== COUNT ||
         side === 4 && i < parts.length - 1 && i+1 !== COUNT
       if (inner && (!fixed || (side === 3 ? i : i+1) !== fixed)) continue
-      const shade = .96 + n.dot(up) * .13 - n.dot(right) * .09 - (i < fixed - 1 ? .16 : 0)
       result.push({
-        i, points, normal: n, depth, shade,
+        i, points, normal: n, depth,
         sx: GAP + (side < 2 ? 0 : side === 2 ? COLUMN : 2 * COLUMN),
         sy: GAP + i % 6 * ROW,
         w: TILE, h: side === 2 ? TILE * Math.SQRT2 : TILE, tri: side < 2, inner
@@ -46,7 +45,7 @@ export function surfaces(parts: Piece[], right: V, up: V, normal: V, fixed = 0) 
         if (n.dot(normal) < .0001) continue
         const a = rim(k), b = rim(k+1)
         result.push({
-          i: fixed-1, normal: n, depth, shade: .75, inner: true, tri: false,
+          i: fixed-1, normal: n, depth, inner: true, tri: false,
           points: [base.clone().add(a), base.clone().add(b), end.clone().add(b), end.clone().add(a)],
           sx: GAP + 2*COLUMN, sy: GAP + (fixed-1)%6*ROW, w: TILE, h: TILE
         })

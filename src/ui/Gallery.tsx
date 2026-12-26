@@ -36,7 +36,7 @@ export function Preview({ model:m, library, resume, choose, close }: Props & {mo
         </figure>
       </div>
     </> : original && source ? <Art model={source} reference/> :
-      <Stage pose={frames(m.moves).at(-1)!} pair={m.pair} view={m.view} label={m.name}/>}
+      <Stage pose={frames(m.moves).at(-1)!} pair={m.pair} view={m.view} tiltFlat={!m.personal} label={m.name}/>}
     {original && (m.variantOf || m.pair) && <p class="variant-note">{m.note}</p>}
     <div class="pair">
       <button class="primary" onClick={()=>resume({id:m.id, step:p?.step??0, mode:'learn'})}>

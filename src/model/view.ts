@@ -20,6 +20,14 @@ export function toView(q: Quaternion): View {
   return [r.x, r.y, r.z, u.x, u.y, u.z]
 }
 
+// Give a completely flat silhouette the same small tilt as its gallery
+// picture. A layered shape needs its exact card angle to keep the folds aligned.
+export function displayView(parts:Piece[], view:View):View {
+  const {normal}=basis(view)
+  if (!parts.every(p=>Math.abs(p.enter.dot(normal))<.001 && Math.abs(p.leave.dot(normal))<.001)) return view
+  return toView(orientation(view).multiply(orientation([1,0,-.105,0,1,.18])))
+}
+
 // Prefer views where the triangle centroids are separated. Maximising the
 // bounding rectangle alone tends to show a long straight tail diagonally.
 export function bestView(pose: Pose): View {

@@ -103,10 +103,10 @@ test('all 36 × 24 pairs of pieces clear the full approach and the rulers touch 
       gap=Math.min(gap,result.finalGap)
     }
     assert.ok(Math.abs(gap)<eps,m.name)
-    const {right,up,normal}=basis(pair.joinView??m.view)
+    const {normal}=basis(pair.joinView??m.view)
     assert.ok(offset.clone().cross(normal).length()>1,m.name)
-    const all=surfaces(pieces,right,up,normal)
-    const separate=[pieces.slice(0,COUNT),pieces.slice(COUNT)].flatMap(p=>surfaces(p,right,up,normal))
+    const all=surfaces(pieces,normal)
+    const separate=[pieces.slice(0,COUNT),pieces.slice(COUNT)].flatMap(p=>surfaces(p,normal))
     assert.equal(all.length,separate.length,'expose both rulers’ end caps')
   }
 })

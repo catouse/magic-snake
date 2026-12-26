@@ -159,7 +159,7 @@ export function Lesson({ model, progress, change, finish, back }: LessonProps) {
       {sequence.slice(1).map((s,i)=><span key={i} class={i<step?'done':''} data-change={!s.move || undefined}/>)}
     </button>}
     {guess ? <>
-      <Stage key="result" pose={sequence[count].pose} pair={pair} view={model.view} label={model.name+'成品'}/>
+      <Stage key="result" pose={sequence[count].pose} pair={pair} view={model.view} tiltFlat={!model.personal} label={model.name+'成品'}/>
       {hint>0 && <div class="hint">
         <button class="hint-pic" aria-label={'跟练第 '+hint+' 步'} onClick={()=>jump(hint)}><CanvasArt pose={clue.pose} pair={clue.pair} view={hintView}/></button>
         <div>
@@ -220,7 +220,8 @@ export function Lesson({ model, progress, change, finish, back }: LessonProps) {
       close={()=>setCounting(false)} replay={()=>{setCounting(false);setReverse(false);setReplay(x=>x+1)}}/>}
     {compare && <Dialog label={ready?'对照长尺':comparison} onClose={()=>setCompare(false)} className="preview">
       <h2>{ready?pair?.names[0]:step===count?model.name+'成品':'第 '+step+' 步拼好后'}</h2>
-      <Stage pose={ready?before.pose:pose} pair={joining} view={ready?before.view:endView} label={ready?'对照长尺':comparison}/>
+      <Stage pose={ready?before.pose:pose} pair={joining} view={ready?before.view:endView}
+        tiltFlat={step===count && !model.personal} label={ready?'对照长尺':comparison}/>
       <button class="secondary" onClick={()=>setCompare(false)}>继续拼</button>
     </Dialog>}
   </main>

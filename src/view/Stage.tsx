@@ -6,7 +6,7 @@ import { assemble, shape } from '../model/pair.ts'
 import type { Pair } from '../model/pair.ts'
 import type { Move, Piece, Pose } from '../model/snake.ts'
 import { gripPoint, turnView } from '../model/guide.ts'
-import { bounds, orientation, START_VIEW, toView } from '../model/view.ts'
+import { bounds, displayView, orientation, START_VIEW, toView } from '../model/view.ts'
 import type { View } from '../model/view.ts'
 import { atlas, painter, projection } from './draw.ts'
 import type { Shot } from './draw.ts'
@@ -14,6 +14,7 @@ import type { Shot } from './draw.ts'
 type StageProps = {
   pose: Pose
   view?: View
+  tiltFlat?: boolean
   move?: Move
   pair?: Pair
   joining?: boolean
@@ -188,6 +189,7 @@ export function Stage(props: StageProps) {
       joint=p.selected || move?.[0] || 0
       const holdView=(p.editor || p.selected && p.view) && !!sample.length
       preset=p.view ?? (move && !p.editor ? turnView(parts,move) : START_VIEW)
+      if (p.tiltFlat) preset=displayView(parts,preset)
       if (!holdView) {view=preset;zoom=1}
       if (move && !p.editor) p.onView?.(view)
       if (!joint) near=false
@@ -310,7 +312,7 @@ export function Stage(props: StageProps) {
       paint.dispose()
     }
   },[])
-  useLayoutEffect(()=>control.current?.load(),[props.pose.join(''),props.pair,props.joining,props.move?.join(','),props.selected,props.replay,props.view?.join(',')])
+  useLayoutEffect(()=>control.current?.load(),[props.pose.join(''),props.pair,props.joining,props.move?.join(','),props.selected,props.replay,props.view?.join(','),props.tiltFlat])
   useLayoutEffect(()=>control.current?.loop(),[props.loop])
   useLayoutEffect(()=>control.current?.pause(),[props.still])
   const canZoom=!!props.move || !!props.selected

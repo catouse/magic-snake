@@ -135,7 +135,7 @@ dialog::backdrop{background:#19353460;backdrop-filter:blur(5px)}
 .sheet .feedback{color:#075b4a;font-weight:600}
 .preview,.steps{width:min(680px,94vw)}
 .preview .stage,.preview .sheet>.art{height:clamp(200px,48dvh,410px);margin:16px auto 24px}
-.preview .stage{border-radius:20px;background:#f0f4ee}
+.preview .stage{border-radius:20px}
 .preview .view-tools{top:auto;bottom:10px}
 .preview .tool{background:#fff}
 .preview .spin-tip{left:16px;bottom:18px}
@@ -182,10 +182,10 @@ dialog::backdrop{background:#19353460;backdrop-filter:blur(5px)}
   width:clamp(94px,19vw,154px);font-size:14px;color:var(--green-dark);background:#ffffffef}
 .peek .art{height:clamp(52px,11dvh,90px);filter:none}
 .ends+.peek{bottom:auto;top:12px;right:auto;left:12px}
-.stage{border-radius:24px;background:#f1f5ef;isolation:isolate}
+.stage{border-radius:24px;background:radial-gradient(ellipse at 34% 12%,#fafbf8,#eff3f0 68%,#e6edea);isolation:isolate}
 .stage canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
 .stage canvas:active{cursor:grabbing}
-.stage canvas:first-child{filter:drop-shadow(1px 8px 6px #2f445821)}
+.stage canvas:first-child{filter:drop-shadow(4px 9px 6px #1a344537)}
 .view-tools{position:absolute;top:13px;right:13px;display:flex;gap:8px}
 .view-tools .tool{background:#ffffffeb}
 .spin-tip{position:absolute;bottom:18px;left:20px;display:flex;gap:6px;align-items:center;font-size:14px;color:#617771;pointer-events:none}

@@ -3,8 +3,8 @@ import type { Piece } from '../model/snake.ts'
 import { color } from '../model/snake.ts'
 import { basis } from '../model/view.ts'
 import type { View } from '../model/view.ts'
+import { FIXED_OPACITY, lighting } from './light.ts'
 import { surfaces } from './surface.ts'
-import type { Face } from './surface.ts'
 
 export interface Shot {
   view: View
@@ -32,11 +32,14 @@ export function atlas() {
   return artwork
 }
 
-function flat(ctx: CanvasRenderingContext2D, faces: Face[], project: (p: V) => V, ratio: number) {
+export function snapshot(ctx: CanvasRenderingContext2D, parts: Piece[], shot: Shot, joint=0) {
   const art = atlas()
+  const { right, up, normal, project } = projection(shot)
+  const { opacity, shade } = lighting(parts,right,up,normal,joint)
+  const ratio = ctx.canvas.width/shot.width
   ctx.resetTransform()
   ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height)
-  for (const f of faces) {
+  for (const f of surfaces(parts,normal,joint)) {
     const pts = f.points.map(project)
     const [a, b] = pts, d = pts.at(-1)!
     ctx.save()
@@ -46,31 +49,33 @@ function flat(ctx: CanvasRenderingContext2D, faces: Face[], project: (p: V) => V
     ctx.moveTo(0,0); ctx.lineTo(f.w,0)
     if (!f.tri) ctx.lineTo(f.w,f.h)
     ctx.lineTo(0,f.h); ctx.closePath()
-    ctx.fillStyle = color(f.i)
-    ctx.fill()
     ctx.clip()
+    ctx.globalAlpha = opacity[f.i]
+    // Replace the clipped area to avoid showing seams from a hidden layer.
+    // Only the translucent pieces covering the working joint blend over it.
+    if (opacity[f.i]>=FIXED_OPACITY) ctx.globalCompositeOperation='copy'
     if (art.naturalWidth && !f.inner) ctx.drawImage(art,f.sx,f.sy,f.w,f.h,0,0,f.w,f.h)
-    ctx.fillStyle = f.shade > 1 ? '#fff' : '#000'
-    ctx.globalAlpha = Math.abs(1-f.shade)
+    else {
+      ctx.fillStyle = color(f.i)
+      ctx.fill()
+    }
+    const value=shade(f)
+    ctx.globalCompositeOperation='source-over'
+    ctx.fillStyle = value > 1 ? '#fff' : '#071530'
+    ctx.globalAlpha *= Math.abs(1-value)
     ctx.fill()
     ctx.restore()
   }
-}
-
-export function snapshot(ctx: CanvasRenderingContext2D, parts: Piece[], shot: Shot) {
-  const { right, up, normal, project } = projection(shot)
-  flat(ctx,surfaces(parts,right,up,normal),project,ctx.canvas.width/shot.width)
 }
 
 function fallback(canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext('2d')!
   return {
     draw(parts: Piece[], shot: Shot, j: number) {
-      const { right, up, normal, project } = projection(shot)
       const ratio = Math.min(2, window.devicePixelRatio)
       const w = Math.round(shot.width*ratio), h = Math.round(shot.height*ratio)
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h }
-      flat(ctx,surfaces(parts,right,up,normal,j),project,ratio)
+      snapshot(ctx,parts,shot,j)
     },
     dispose() {}
   }
