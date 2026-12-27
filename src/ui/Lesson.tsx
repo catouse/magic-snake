@@ -139,6 +139,9 @@ export function Lesson({ model, progress, change, finish, back }: LessonProps) {
   const [settings,setSettings]=useState(false)
   const [paused,setPaused]=useState(false)
   const [phase,setPhase]=useState<Phase>('idle')
+  const slider=useRef<HTMLInputElement>(null)
+  const seek=useRef<(fraction:number)=>void>(null)
+  const canPause=phase!=='idle' || loop
   const turning=phase==='turning' || phase==='waiting'
   const replayLabel=turning?'重看转向':'重播'
   const cue=cues[phase]
@@ -155,6 +158,13 @@ export function Lesson({ model, progress, change, finish, back }: LessonProps) {
   const peek=<button class="peek" onClick={()=>setCompare(true)}>
     <CanvasArt pose={pose} pair={joining} view={endView}/>{comparison}
   </button>
+  // Keep per-frame updates local to the range, without rendering the lesson.
+  function showProgress(fraction:number) {
+    const input=slider.current
+    if (!input) return
+    input.value=String(fraction*100)
+    input.style.setProperty('--played',input.value+'%')
+  }
   function configure(next:typeof playback) {
     setPlayback(next)
     try { localStorage.setItem(playbackKey,JSON.stringify(next)) } catch { /* Keep the current lesson usable. */ }
@@ -224,6 +234,7 @@ export function Lesson({ model, progress, change, finish, back }: LessonProps) {
       <div class={cue?'start-stage orienting '+phase:'start-stage'}>
         <Stage key={joining?'join':size} step={step} pose={move?before.pose:pose} pair={joining} joining={!!joining}
           view={joining && (joining.joinView??model.view)} move={move} previous={anchor} replay={replay} loop={loop}
+          seekRef={seek} onProgress={showProgress}
           {...playback} paused={paused || steps || compare || counting || settings}
           onPhase={next=>{setPhase(next);if (next==='waiting') setPaused(true)}}
           onView={v=>axis && setReverse(axis.dot(basis(v).normal)<0)}
@@ -235,9 +246,18 @@ export function Lesson({ model, progress, change, finish, back }: LessonProps) {
         </button>}
         {move && peek}
       </div>
-      {move && <div class="locator-band">
-        <Instruction pose={before.pose} move={move} previous={before.move} reverse={reverse} cue={cue} count={()=>setCounting(true)}/>
-        <Locator joint={move[0]} previous={anchor} count={size}/>
+      {!ready && <div class="locator-band">
+        <div class="scrub">
+          <span>拖动回看</span>
+          <input ref={slider} type="range" aria-label="本步播放进度" min="0" max="100" step="0.1"
+            disabled={phase==='turning' || phase==='approaching'}
+            onPointerDown={()=>setPaused(true)}
+            onInput={e=>{setPaused(true);seek.current?.(e.currentTarget.valueAsNumber/100)}}/>
+        </div>
+        {move && <>
+          <Instruction pose={before.pose} move={move} previous={before.move} reverse={reverse} cue={cue} count={()=>setCounting(true)}/>
+          <Locator joint={move[0]} previous={anchor} count={size}/>
+        </>}
       </div>}
       {joining && <div class="join-copy"><p>{joining.instruction}</p>{peek}</div>}
       {ready ? <footer class="playbar setup">
@@ -247,10 +267,10 @@ export function Lesson({ model, progress, change, finish, back }: LessonProps) {
       </footer> : <footer class="playbar playback">
         <button class="secondary" onClick={()=>jump(step-1)}><ChevronLeft/>上一步</button>
         <button class="secondary replay" onClick={replayStep} aria-label={replayLabel}><RotateCcw/><span>{replayLabel}</span></button>
-        {(phase!=='idle' || loop) && <button class={paused?'primary':'secondary'} onClick={()=>setPaused(!paused)}>
+        {canPause && <button class={paused?'primary':'secondary'} onClick={()=>setPaused(!paused)}>
           {paused?<><Play/>继续</>:<><Pause/>暂停</>}
         </button>}
-        <button class={paused?'secondary':'primary'} onClick={step===count?finish:()=>jump(step+1)}>
+        <button class={paused && canPause?'secondary':'primary'} onClick={step===count?finish:()=>jump(step+1)}>
           {step===count?<><Check/>我拼好啦</>:<>{pair && step===model.moves.length?'换短尺':step===count-1 && pair?'合起来':'下一步'}<ChevronRight/></>}
         </button>
       </footer>}

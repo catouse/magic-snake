@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useImperativeHandle, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import type { Ref } from 'preact'
 import { Expand, Focus, Rotate3D, ZoomIn } from 'lucide-preact'
 import { Quaternion, Vector3 as V } from 'three'
 import { hinge, rotated, vertices } from '../model/snake.ts'
@@ -25,6 +26,8 @@ type StageProps = {
   pauseAfterTurn?: boolean
   paused?: boolean
   onPhase?: (phase: Phase) => void
+  onProgress?: (fraction:number) => void
+  seekRef?: Ref<(fraction:number)=>void>
   pair?: Pair
   joining?: boolean
   selected?: number
@@ -51,8 +54,10 @@ export function Stage(props: StageProps) {
   const [adjusted,setAdjusted]=useState(false)
   const [panned,setPanned]=useState(false)
   const control=useRef<{
-    load: () => void, loop: () => void, sync: () => void, home: () => void, zoom: (near: boolean) => void
+    load: () => void, loop: () => void, sync: () => void, home: () => void, zoom: (near: boolean) => void,
+    seek: (fraction:number) => void
   } | null>(null)
+  useImperativeHandle(props.seekRef??null,()=>fraction=>control.current?.seek(fraction),[])
 
   useLayoutEffect(()=>{
     const root=host.current!, canvas=model.current!, top=overlay.current!
@@ -199,12 +204,13 @@ export function Stage(props: StageProps) {
       guide(arc.points,arc.visible,'#08796a',size*.36,'arc')
       guide(head.points,head.visible,'#08796a',size*.36,'head')
     }
-    const resize=()=>{
+    const measure=()=>{
       w=root.clientWidth;h=root.clientHeight
       const ratio=Math.min(2,window.devicePixelRatio)
-      top.width=Math.round(w*ratio);top.height=Math.round(h*ratio)
+      const width=Math.round(w*ratio), height=Math.round(h*ratio)
+      if (top.width!==width) top.width=width
+      if (top.height!==height) top.height=height
       ctx.setTransform(ratio,0,0,ratio,0,0)
-      redraw()
     }
     function cancel(){
       cancelAnimationFrame(raf)
@@ -237,6 +243,21 @@ export function Stage(props: StageProps) {
       setPhase('waiting')
       redraw()
     }
+    // Scrubbing and playback share the same clock and easing. Only the
+    // moving pieces change, so even an adjusted alignment shot stays put.
+    function drawFold(t:number){
+      amount=t*t*(3-2*t)
+      latest.current.onProgress?.(t)
+      redraw()
+    }
+    function seek(t:number){
+      if ((!move && !joining) || (turn && phase!=='waiting')) return
+      cancel()
+      turn=undefined
+      elapsed=t*duration
+      setPhase(t===1?'idle':'playing')
+      drawFold(t)
+    }
     function tick(now:number){
       const p=latest.current
       elapsed+=Math.max(0,now-last)*(p.speed??1)
@@ -251,8 +272,7 @@ export function Stage(props: StageProps) {
         redraw()
       } else if (elapsed>=0) {
         const t=Math.min(1,elapsed/duration)
-        amount=t*t*(3-2*t)
-        redraw()
+        drawFold(t)
         if (t===1) {
           setPhase('idle')
           p.onFinish?.()
@@ -264,12 +284,9 @@ export function Stage(props: StageProps) {
     }
     function play(){
       turn=undefined
-      amount=0
-      const editor=latest.current.editor
-      duration=editor ? 380 : joining ? 2800 : Math.abs(move![1])===2 ? 2100 : 1550
-      elapsed=editor ? 0 : -420
+      elapsed=latest.current.editor ? 0 : -420
       setPhase('playing')
-      redraw()
+      drawFold(0)
       sync()
     }
     function home(){
@@ -285,6 +302,9 @@ export function Stage(props: StageProps) {
     function load(){
       const p=latest.current
       const changing=step!==undefined && p.step!==undefined && p.step!==step
+      // Setup and playback have different controls. Use the new stage size
+      // for the first frame even if ResizeObserver hasn't run yet.
+      if (!parts.length || changing) measure()
       // Replay the fold from the chosen angle. Replaying the turn itself
       // or moving to another step starts a new camera path below.
       if ((aligned || pan) && !turn && !changing) {
@@ -301,6 +321,7 @@ export function Stage(props: StageProps) {
       parts=shape(p.pose,p.pair)
       joining=p.joining ? p.pair : undefined
       move=p.move
+      duration=p.editor ? 380 : joining ? 2800 : move && Math.abs(move[1])===2 ? 2100 : 1550
       joint=p.selected || move?.[0] || 0
       const holdView=(p.editor || p.selected && p.view) && !!sample.length
       preset=p.view ?? (move && !p.editor ? turnView(parts,move) : START_VIEW)
@@ -324,6 +345,7 @@ export function Stage(props: StageProps) {
       full=initial=framing(sample,preset,distance)
       if (turn) {
         elapsed=amount=0
+        p.onProgress?.(0)
         setPhase('turning')
         redraw()
         sync()
@@ -339,7 +361,7 @@ export function Stage(props: StageProps) {
       clearTimeout(timer)
       if (latest.current.loop && (move || joining)) play()
     }
-    control.current={load,loop:changeLoop,sync,home,zoom(n){
+    control.current={load,loop:changeLoop,sync,home,seek,zoom(n){
       near=n;resetFraming()
       if (phase==='waiting') setAdjusted(true)
       redraw()
@@ -457,10 +479,9 @@ export function Stage(props: StageProps) {
     document.addEventListener('visibilitychange',visibility)
     canvas.addEventListener('webglcontextlost',lost)
     canvas.addEventListener('webglcontextrestored',restored)
-    const observer=new ResizeObserver(resize)
+    const observer=new ResizeObserver(()=>{measure();redraw()})
     observer.observe(root)
     atlas().addEventListener('load',redraw)
-    resize()
     return ()=>{
       disposed=true;cancel();cancelAnimationFrame(gestureFrame);observer.disconnect()
       control.current=null

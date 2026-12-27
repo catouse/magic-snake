@@ -141,13 +141,19 @@ async function checkReorientation(page:Page,name:string) {
   await checkPerspective(page)
   const model=page.locator('.stage canvas').first()
   const overlay=page.locator('.stage canvas[role=img]')
+  const slider=page.getByRole('slider',{name:'本步播放进度'})
+  const progress=async()=>Number(await slider.inputValue())
+  assert.equal(await slider.count(),0,'no folding control on a setup step')
   const frame=()=>model.screenshot({scale:'css'})
   // The four projected corners encode the seam's position, angle and size.
   // Track the complete paths independently of the visible segments on top.
   await overlay.evaluate((c:HTMLCanvasElement)=>{
     const ctx=c.getContext('2d')!
     const clear=ctx.clearRect.bind(ctx)
-    ctx.clearRect=(...args)=>{delete c.dataset.seam;delete c.dataset.arrow;clear(...args)}
+    ctx.clearRect=(...args)=>{
+      if (!c.dataset.firstHeight && document.querySelector('.scrub')) c.dataset.firstHeight=String(c.height)
+      delete c.dataset.seam;delete c.dataset.arrow;clear(...args)
+    }
     const move=ctx.moveTo.bind(ctx),line=ctx.lineTo.bind(ctx),close=ctx.closePath.bind(ctx)
     let points:number[]=[]
     ctx.moveTo=(x,y)=>{points=[x,y];move(x,y)}
@@ -188,8 +194,12 @@ async function checkReorientation(page:Page,name:string) {
   await page.clock.pauseAt(now+10000)
   await click('摆好啦')
   assert.ok(await turning(),'from setup to the first fold')
+  assert.ok(!await slider.isVisible(),'do not seek through a camera move')
   await advance(3200)
   assert.ok(await waiting(),'a long frame must not skip the first stop')
+  assert.equal(await overlay.getAttribute('data-first-height'),await overlay.getAttribute('height'),
+    'the first frame already accounts for the height of the slider')
+  assert.equal(await progress(),0)
   const original=await seam()
   assert.ok(original && await button(page,'看近点').isVisible())
   await click('看近点')
@@ -255,6 +265,7 @@ async function checkReorientation(page:Page,name:string) {
   await click('看近点')
   await click('重播')
   await advance(420+1050)
+  assert.equal(await progress(),50,'track the hinge without the initial hold')
   assert.ok(await overlay.evaluate((c:HTMLCanvasElement)=>{
     const ctx=c.getContext('2d')!, p:number[]=JSON.parse(c.dataset.arrow!)
     const pixels=ctx.getImageData(0,0,c.width,c.height).data
@@ -348,15 +359,50 @@ async function checkReorientation(page:Page,name:string) {
   const custom=await seam()
   assert.ok(custom && await waiting(),'zoom and pan without resuming')
   await picture(page,name+'-chosen')
+  const bar=(await slider.boundingBox())!, mid=bar.x+bar.width/2, row=bar.y+bar.height/2
+  assert.ok(bar.height>=44)
+  await page.touchscreen.tap(mid,row)
+  assert.ok(!await waiting() && Math.abs(await progress()-50)<1,'seek directly from the alignment stop')
+  assert.equal(await seam(),custom)
+  const selected=await frame()
+  await advance(8000)
+  assert.deepEqual(await frame(),selected,'release keeps the chosen frame')
   await click('继续')
-  await advance(1220)
+  await advance(420)
+  assert.ok(Math.abs(await progress()-70)<1,'continue from halfway without the initial hold')
   assert.equal(await seam(),custom,'retain rotation, zoom and pan')
   await picture(page,name+'-chosen-fold')
   await advance(2000)
+  const complete=await frame()
+  assert.equal(await progress(),100)
+  await page.mouse.move(bar.x+bar.width-12,row)
+  await page.mouse.down()
+  for (const [x,target] of [[bar.x-10,0],[bar.x+bar.width+10,100],[mid,50]]) {
+    await page.mouse.move(x,row,{steps:4})
+    assert.ok(Math.abs(await progress()-target)<1)
+    assert.equal(await seam(),custom,'scrubbing only moves the free end')
+    if (target===0) assert.notDeepEqual(await frame(),complete)
+    if (target===100) assert.deepEqual(await frame(),complete)
+  }
+  await page.mouse.up()
+  await click('循环本步')
+  await advance(9000)
+  assert.ok(Math.abs(await progress()-50)<1 && await button(page,'继续').isVisible())
+  await picture(page,name+'-scrub')
+  await click('继续')
+  await advance(1200)
+  assert.deepEqual(await frame(),complete)
+  await page.touchscreen.tap(mid,row)
+  await advance(8000)
+  assert.deepEqual(await frame(),selected,'scrub back from the loop delay and cancel its timer')
+  await click('循环本步')
+  await click('继续')
+  await advance(1200)
   assert.equal(await seam(),custom)
   await click('回正')
   await click('下一步')
   assert.ok(!await turning(),'steps 3 and 4 have the same angle')
+  assert.equal(await progress(),0,'reset for the next fold even without a camera move')
   await click('上一步')
   await settle()
   const box=(await overlay.boundingBox())!
@@ -520,6 +566,15 @@ async function checkPair(page:Page,name:string) {
   await button(page,'继续').dispatchEvent('click')
   await page.clock.fastForward(1600)
   const joined=await model.screenshot({scale:'css'})
+  const slider=page.getByRole('slider',{name:'本步播放进度'})
+  const bar=(await slider.boundingBox())!
+  await page.touchscreen.tap(bar.x+bar.width/2,bar.y+bar.height/2)
+  await page.clock.fastForward(8000)
+  assert.ok(Math.abs(Number(await slider.inputValue())-50)<1 && await button(page,'继续').isVisible())
+  assert.notDeepEqual(await model.screenshot({scale:'css'}),joined)
+  await button(page,'继续').dispatchEvent('click')
+  await page.clock.fastForward(1500)
+  assert.deepEqual(await model.screenshot({scale:'css'}),joined,'resume the remaining half of the slide')
   await page.clock.resume()
   assert.notDeepEqual(separate,moving)
   assert.notDeepEqual(moving,joined)
