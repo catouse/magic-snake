@@ -87,10 +87,12 @@ npm run benchmark -- --pair
 
 [catouse/magic-snake](https://github.com/catouse/magic-snake) 的 `main` 分支已连接 [Cloudflare Pages](https://developers.cloudflare.com/pages/configuration/git-integration/github-integration/)。每次推送到 `main`，Pages 都会在仓库根目录执行 `npm test && npm run audit:cards && npm run build`，成功后发布 `dist/` 到 [正式站](https://magic-snake-cvh.pages.dev/)。其他分支不自动发布。可以从 GitHub 提交的检查结果查看对应的部署。
 
-已安装的 iPad 联网打开时会检查更新。首页出现「新版已下载」后，关闭所有魔尺窗口，再从主屏幕打开。旧版只在右上角「本机与备份」里提示更新。无需重新安装或清除数据。离线时可继续用上次完整下载的版本。
+已安装的 iPad 联网打开时会检查更新。图鉴首页出现「新版已下载」后，点「立即更新」即可切换。只刷新点按钮的窗口，其他窗口可以继续跟练和创作。也可以等所有魔尺窗口关闭后，下次打开时自动切换。
+
+如果旧版还没有更新按钮，联网打开右上角「本机与备份」，等它提示可以更新，关闭所有魔尺窗口，再从主屏幕打开。无需重新安装或清除数据。
 
 ### 静态托管
 
 支持站点根目录或以 `/` 结尾的子目录。整体替换构建产物，保留相对路径、文件名和资源内容。使用正确的 HTML、JavaScript、CSS、Web App Manifest 和图片类型。建议 `sw.js`、`index.html` 每次重新验证。自动改写 HTML、重压图片等会导致资源完整性检查失败。
 
-构建时生成带资源摘要的 `sw.js`。新版本完整下载后，在旧窗口全部关闭后启用。更新失败可继续用上一套完整资源。应用缓存和个人记录分开管理。
+构建时生成带资源摘要的 `sw.js`。点「立即更新」后，应用会等待本机记录保存完成，并检查新版离线资源。若缺失的文件无法补齐，保留当前页面，联网后可以重试。多个窗口同时打开时，额外保留上一版缓存，供旧窗口离线加载 3D 模块。应用缓存和个人记录分开管理。

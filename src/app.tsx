@@ -1,10 +1,10 @@
 import { render } from 'preact'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { BookOpen, Boxes, Settings2, Trophy } from 'lucide-preact'
 import type { Model } from './data/catalog.ts'
 import { complete, emptyLibrary, find, personal, readLibrary, saveProgress, writeLibrary } from './storage.ts'
 import type { Library, Progress, Work } from './storage.ts'
-import { prepareOffline, updateReady } from './offline.ts'
+import { activateUpdate, prepareOffline, updateReady } from './offline.ts'
 import { Archive, Gallery, Preview, Quest, Success } from './ui/Gallery.tsx'
 import { Lesson } from './ui/Lesson.tsx'
 import { Editor, Studio } from './ui/Studio.tsx'
@@ -13,6 +13,26 @@ import './style.css'
 
 const tabs = [['gallery','图鉴',BookOpen],['quest','闯关',Trophy],['studio','创作',Boxes]] as const
 type Page = typeof tabs[number][0] | 'archive'
+
+function UpdateNotice({saved}:{saved?:Promise<void>}) {
+  const [state,setState]=useState<'ready'|'busy'|'failed'>('ready')
+  async function apply(button:HTMLButtonElement) {
+    setState('busy')
+    try {
+      await saved
+      await activateUpdate()
+      // Don't interrupt a preview, lesson or editor opened during activation.
+      if(button.isConnected && !document.querySelector('dialog[open]')) location.reload()
+      else setState('ready')
+    } catch { setState('failed') }
+  }
+  return <div class="update-notice">
+    <span role="status">{state==='failed'?'更新失败，请联网重试':'新版已下载'}</span>
+    <button class="primary" disabled={state==='busy'} onClick={e=>apply(e.currentTarget)}>
+      {state==='busy'?'正在更新…':'立即更新'}
+    </button>
+  </div>
+}
 
 function App() {
   const [library,setLibrary]=useState<Library>()
@@ -25,6 +45,7 @@ function App() {
   const [warning,setWarning]=useState('')
   const [offline,setOffline]=useState('正在准备离线资源…')
   const [unreadable,setUnreadable]=useState(false)
+  const saving=useRef<Promise<void>>()
   useEffect(()=>{
     readLibrary().then(setLibrary).catch(()=>{
       setUnreadable(true)
@@ -35,7 +56,9 @@ function App() {
   },[])
   function update(l:Library) {
     setLibrary(l)
-    if(!unreadable) writeLibrary(l).then(()=>setWarning('')).catch(()=>setWarning('本机保存失败，请导出备份。'))
+    if(unreadable) return
+    saving.current=writeLibrary(l)
+    saving.current.then(()=>setWarning('')).catch(()=>setWarning('本机保存失败，请导出备份。'))
   }
   if (!library) return <div class="loading"><img src="./mark.svg" alt="百变魔尺"/></div>
   function navigate(tab: Page){
@@ -78,14 +101,18 @@ function App() {
             <button class="circle settings-button" onClick={()=>setSettings(true)} aria-label="本机与备份"><Settings2/></button>
           </div>
         </header>
-        {offline===updateReady && <p class="update-notice" role="status">{offline}</p>}
+        {page==='gallery' && offline===updateReady && !warning && <UpdateNotice saved={saving.current}/>}
         {page==='gallery' && <Gallery {...handlers} archive={()=>navigate('archive')}/>}
         {page==='archive' && <Archive library={library} choose={setDialog} back={()=>navigate('gallery')}/>}
         {page==='quest' && <Quest {...handlers}/>}
         {page==='studio' && <Studio library={library} choose={setDialog} create={()=>setEditing(true)}/>}
       </>}
     {settings && <Settings library={library} status={offline} close={()=>setSettings(false)}
-      replace={async l=>{await writeLibrary(l);setLibrary(l);setWarning('');setUnreadable(false);setLesson(undefined)}}/>}
+      replace={async l=>{
+        await writeLibrary(l)
+        saving.current=undefined
+        setLibrary(l);setWarning('');setUnreadable(false);setLesson(undefined)
+      }}/>}
     {dialog && <Preview key={dialog.id} model={dialog} {...handlers} close={()=>setDialog(undefined)}/>}
     {won && <Success model={won} library={library} home={()=>{setWon(undefined);navigate('gallery')}}
       again={m=>{setWon(undefined);setDialog(m)}}/>}

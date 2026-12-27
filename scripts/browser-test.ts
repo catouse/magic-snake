@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { chromium, webkit } from 'playwright'
-import type { Page } from 'playwright'
+import type { BrowserContext, Page } from 'playwright'
 import sharp from 'sharp'
 import { playable } from '../src/data/catalog.ts'
 import { backup, emptyLibrary, restore } from '../src/storage.ts'
@@ -655,6 +655,7 @@ async function run(engine:typeof chromium) {
     await tap(target,'关闭')
     await testPartialEviction(target,recovery.state)
     await testUpgrade(target,recovery.state)
+    await testImmediateUpdate(fresh)
     await fresh.close()
     assert.deepEqual(errors,[])
     console.log(name,'offline, progress, challenge, editor, backup, restore and corrupt file passed')
@@ -725,14 +726,14 @@ async function testUpgrade(page:Page,state:{update:boolean,broken:boolean,unavai
   await visible(page,offlineReady)
   await tap(page,'关闭')
   await waitForState(()=>page.evaluate(async()=>!(await navigator.serviceWorker.ready).installing),'failed installation still running')
+  await tap(page,'图鉴')
   state.broken=false
   await page.evaluate(async()=>{await (await navigator.serviceWorker.ready).update()})
   await waitForState(()=>page.evaluate(async()=>!!(await navigator.serviceWorker.ready).waiting),'update not installed')
-  const notice=page.locator('.update-notice')
-  await notice.waitFor({state:'visible'})
-  assert.match(await notice.innerText(),/新版已下载.*关闭所有魔尺窗口/)
+  await visible(page,'新版已下载')
+  await button(page,'立即更新').waitFor()
   await tap(page,'本机与备份')
-  assert.equal(await page.locator('.offline-state').innerText(),await notice.innerText())
+  assert.match(await page.locator('.offline-state').innerText(),/新版已下载.*立即更新/)
   assert.ok((await versions()).includes(original))
   const context=page.context(), url=page.url()
   await page.close()
@@ -748,6 +749,66 @@ async function testUpgrade(page:Page,state:{update:boolean,broken:boolean,unavai
   await visible(updated,offlineReady)
   assert.equal(await updated.locator('.update-notice').count(),0)
   console.log('interrupted upgrade, old cached pictures, successful atomic update and persistence passed')
+}
+
+async function testImmediateUpdate(context:BrowserContext) {
+  const s=await fixture('/snake/')
+  const home=await context.newPage(), other=await context.newPage(), editor=await context.newPage()
+  try {
+    await install(home,s.url)
+    await install(other,s.url)
+    await tap(other,'鱼')
+    await tap(other,'跟着拼')
+    await tap(other,'摆好啦')
+    await visible(other,'对好角度，点「继续」')
+    const pose=()=>other.locator('.stage canvas[role=img]').evaluate((c:HTMLCanvasElement)=>c.toDataURL())
+    const before=await pose()
+    await install(editor,s.url)
+    await tap(editor,'创作')
+    await tap(editor,'自由创作')
+    await tap(editor,'左转一格')
+    await button(editor,'保存作品').waitFor()
+    s.state.update=true
+    await home.evaluate(async()=>await (await navigator.serviceWorker.ready).update())
+    await button(home,'立即更新').waitFor()
+    assert.equal(await button(other,'立即更新').count(),0)
+    assert.equal(await button(editor,'立即更新').count(),0)
+    // A waiting version may lose a file before the child taps the button.
+    assert.ok(await home.evaluate(async()=>{
+      const key=(await caches.keys()).find(k=>k.includes('updated-'))!
+      return (await caches.open(key)).delete('./cards/42.webp')
+    }))
+    s.state.broken=true
+    await tap(home,'立即更新')
+    await visible(home,'更新失败，请联网重试')
+    assert.ok(await home.evaluate(async()=>!!(await navigator.serviceWorker.ready).waiting))
+    s.state.broken=false
+    await Promise.all([home.waitForEvent('domcontentloaded'),tap(home,'立即更新')])
+    await home.locator('.resume').waitFor()
+    assert.equal(await home.locator('.update-notice').count(),0)
+    assert.equal(await home.evaluate(async()=>!!(await navigator.serviceWorker.ready).waiting),false)
+    assert.equal(await pose(),before,'updating a different window must not move the toy')
+    await tap(other,'继续')
+    await other.locator('.action-copy').filter({hasText:'握住'}).waitFor()
+    await tap(other,'返回')
+    await button(other,'立即更新').waitFor()
+    await tap(editor,'保存作品')
+    await editor.getByRole('textbox').fill('更新前的小转弯')
+    await tap(editor,'保存')
+    await editor.getByRole('dialog').getByRole('heading',{name:'更新前的小转弯'}).waitFor()
+    s.close()
+    await Promise.all([other.waitForEvent('domcontentloaded'),tap(other,'立即更新')])
+    await other.locator('.resume').waitFor()
+    assert.equal(await other.locator('.update-notice').count(),0)
+    await tap(other,'创作')
+    await button(other,'更新前的小转弯').waitFor()
+    console.log('one-tap update, failed cache repair, uninterrupted lesson and editor, offline switch passed')
+  } finally {
+    await editor.close()
+    await other.close()
+    await home.close()
+    s.close()
+  }
 }
 
 async function testBrokenInstall() {

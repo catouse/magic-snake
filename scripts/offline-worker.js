@@ -1,5 +1,5 @@
 // The build adds the asset digests and version above. Each version is immutable.
-// Keep the old worker in control while the new one installs or a lesson is open.
+// Activate automatically on close, or when a user explicitly requests it.
 const scope = self.registration.scope
 const prefix = 'magic-snake-36:' + scope + ':'
 const current = prefix + version
@@ -18,10 +18,15 @@ self.addEventListener('install', event => {
 
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
-    for (const key of await caches.keys()) {
-      if (key.startsWith(prefix) && key !== current) await caches.delete(key)
-    }
     await self.clients.claim()
+    const old = (await caches.keys()).filter(key => key.startsWith(prefix) && key !== current)
+    // An open page may still need its lazy WebGL module. Ignore empty
+    // caches left by interrupted installations when keeping its version.
+    let keepPrevious = old.length && (await self.clients.matchAll({ type: 'window' })).length > 1
+    for (const key of old.reverse()) {
+      if (keepPrevious && await caches.match(scope, { cacheName: key })) keepPrevious = false
+      else await caches.delete(key)
+    }
   })())
 })
 
@@ -30,7 +35,12 @@ self.addEventListener('fetch', event => {
   const url = new URL(event.request.url)
   url.search = ''
   const key = url.href === index ? scope : url.href
-  if (!urls.has(key)) return
+  if (!urls.has(key)) {
+    if (event.request.destination === 'script' && key.startsWith(scope + 'assets/')) {
+      event.respondWith(caches.match(key).then(hit => hit || fetch(event.request)))
+    }
+    return
+  }
   event.respondWith((async () => {
     const cache = await caches.open(current)
     const stored = await cache.match(key)
@@ -42,7 +52,7 @@ self.addEventListener('fetch', event => {
 })
 
 self.addEventListener('message', event => {
-  if (event.data !== 'verify' || !event.ports[0]) return
+  if (!['verify', 'activate'].includes(event.data) || !event.ports[0]) return
   event.waitUntil((async () => {
     let complete = false
     try {
@@ -50,6 +60,7 @@ self.addEventListener('message', event => {
       const saved = new Set((await cache.keys()).map(r => r.url))
       const missing = [...urls.keys()].filter(key => !saved.has(key))
       if (missing.length) await cache.addAll(missing.map(requestFor))
+      if (event.data === 'activate') await self.skipWaiting()
       complete = true
     } catch {
       // Never report a partially evicted library as available offline.
