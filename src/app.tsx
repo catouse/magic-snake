@@ -4,7 +4,7 @@ import { BookOpen, Boxes, Settings2, Trophy } from 'lucide-preact'
 import type { Model } from './data/catalog.ts'
 import { complete, emptyLibrary, find, personal, readLibrary, saveProgress, writeLibrary } from './storage.ts'
 import type { Library, Progress, Work } from './storage.ts'
-import { prepareOffline } from './offline.ts'
+import { prepareOffline, updateReady } from './offline.ts'
 import { Archive, Gallery, Preview, Quest, Success } from './ui/Gallery.tsx'
 import { Lesson } from './ui/Lesson.tsx'
 import { Editor, Studio } from './ui/Studio.tsx'
@@ -78,6 +78,7 @@ function App() {
             <button class="circle settings-button" onClick={()=>setSettings(true)} aria-label="本机与备份"><Settings2/></button>
           </div>
         </header>
+        {offline===updateReady && <p class="update-notice" role="status">{offline}</p>}
         {page==='gallery' && <Gallery {...handlers} archive={()=>navigate('archive')}/>}
         {page==='archive' && <Archive library={library} choose={setDialog} back={()=>navigate('gallery')}/>}
         {page==='quest' && <Quest {...handlers}/>}

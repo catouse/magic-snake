@@ -1,3 +1,5 @@
+export const updateReady='新版已下载。关闭所有魔尺窗口后再打开，即可更新。'
+
 export async function prepareOffline(status: (message:string)=>void) {
   if (import.meta.env.DEV) return status('开发预览中，正式构建可离线使用。')
   if (!('serviceWorker' in navigator) || !window.isSecureContext)
@@ -10,7 +12,7 @@ export async function prepareOffline(status: (message:string)=>void) {
       const check=new MessageChannel()
       check.port1.onmessage=({data})=>{
         check.port1.close()
-        if (data?.complete) status(registration.waiting?'已可离线。关闭所有窗口后再打开，即可更新。':'已准备好离线使用')
+        if (data?.complete) status(registration.waiting?updateReady:'已准备好离线使用')
         else fail()
       }
       registration.active?.postMessage('verify',[check.port2])

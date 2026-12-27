@@ -45,6 +45,7 @@ button img{pointer-events:none}
 .pair{display:flex;gap:14px;width:100%}
 .pair>*:not([hidden]){flex:1}
 .site-header{padding:env(safe-area-inset-top) var(--side) 0}
+.update-notice{padding:10px var(--side);background:var(--mint);color:var(--green-dark);font-size:15px;text-align:center;text-wrap:balance}
 .header-inner,.main{max-width:var(--content);margin:0 auto}
 .header-inner{
   min-height:88px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;

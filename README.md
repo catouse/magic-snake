@@ -87,7 +87,7 @@ npm run benchmark -- --pair
 
 [catouse/magic-snake](https://github.com/catouse/magic-snake) 的 `main` 分支已连接 [Cloudflare Pages](https://developers.cloudflare.com/pages/configuration/git-integration/github-integration/)。每次推送到 `main`，Pages 都会在仓库根目录执行 `npm test && npm run audit:cards && npm run build`，成功后发布 `dist/` 到 [正式站](https://magic-snake-cvh.pages.dev/)。其他分支不自动发布。可以从 GitHub 提交的检查结果查看对应的部署。
 
-已安装的 iPad 联网打开时会检查更新。若「本机与备份」提示有新版，关闭这个站点的所有窗口，再从主屏幕打开。无需重新安装。离线时可继续用上次完整下载的版本。
+已安装的 iPad 联网打开时会检查更新。首页出现「新版已下载」后，关闭所有魔尺窗口，再从主屏幕打开。旧版只在右上角「本机与备份」里提示更新。无需重新安装或清除数据。离线时可继续用上次完整下载的版本。
 
 ### 静态托管
 

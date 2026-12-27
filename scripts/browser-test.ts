@@ -64,26 +64,52 @@ async function dragAndCenter(page:Page) {
   assert.deepEqual(await overlay.screenshot(),before,'return to the preset camera')
 }
 
-async function checkPerspective(page:Page) {
-  const stage=page.locator('.stage')
-  const box=(await stage.boundingBox())!
-  const x=box.x+box.width/2, y=box.y+box.height/2
-  for (const dx of [105,-105]) {
-    await page.mouse.move(x,y)
-    await page.mouse.down()
-    await page.mouse.move(x+dx,y)
-    await page.mouse.up()
-    await page.locator('.ends').waitFor({state:'hidden'})
-    const {data,info:{width,height}}=await sharp(await stage.screenshot({scale:'css'}))
-      .removeAlpha().raw().toBuffer({resolveWithObject:true})
-    // Measure coloured pixels in the middle band, clear of the controls.
-    const columns=Array<number>(width).fill(0)
-    for (let y=Math.floor(height*.3);y<height*.7;y++) {
-      for (let x=0;x<width;x++) {
-        const i=(y*width+x)*3, r=data[i],g=data[i+1],b=data[i+2]
-        if (Math.max(r,g,b)-Math.min(r,g,b)>45) columns[x]++
-      }
+async function coloredPixels(page:Page,axis:'row'|'column') {
+  const {data,info:{width,height}}=await sharp(await page.locator('.stage').screenshot({scale:'css'}))
+    .removeAlpha().raw().toBuffer({resolveWithObject:true})
+  const counts=Array<number>(axis==='row'?height:width).fill(0)
+  for (let y=0;y<height;y++) {
+    if (axis==='column' && (y<Math.floor(height*.3) || y>=height*.7)) continue
+    for (let x=0;x<width;x++) {
+      const i=(y*width+x)*3, r=data[i],g=data[i+1],b=data[i+2]
+      if (Math.max(r,g,b)-Math.min(r,g,b)>45) counts[axis==='row'?y:x]++
     }
+  }
+  return counts
+}
+
+async function dragStage(page:Page,dx:number,dy:number) {
+  const box=(await page.locator('.stage').boundingBox())!
+  const x=box.x+box.width/2, y=box.y+box.height/2
+  await page.mouse.move(x,y)
+  await page.mouse.down()
+  await page.mouse.move(x+dx,y+dy)
+  await page.mouse.up()
+}
+
+async function checkSquarePreview(page:Page) {
+  await tap(page,'正方形')
+  await page.getByRole('dialog').getByRole('img',{name:/正方形，拖动旋转/}).waitFor()
+  // The square starts with a small tilt. Pitch it in both directions and
+  // measure the widest coloured row on each side of the opening.
+  for (const dy of [-105,140]) {
+    await dragStage(page,0,dy)
+    await waitForState(async()=>{
+      const rows=await coloredPixels(page,'row')
+      const mid=Math.floor(rows.length/2)
+      const top=Math.max(...rows.slice(0,mid)), bottom=Math.max(...rows.slice(mid))
+      return Math.min(top,bottom)>100 && (dy<0 ? bottom>top*1.2 : top>bottom*1.2)
+    },'the nearer edge of the square preview must be wider, dy='+dy)
+    await tap(page,'回正')
+  }
+  await tap(page,'关闭')
+}
+
+async function checkPerspective(page:Page) {
+  for (const dx of [105,-105]) {
+    await dragStage(page,dx,0)
+    await page.locator('.ends').waitFor({state:'hidden'})
+    const columns=await coloredPixels(page,'column'), width=columns.length
     const filled=columns.map(h=>h>5)
     const left=filled.indexOf(true), right=filled.lastIndexOf(true)
     assert.ok(right-left>width*.45 && right-left<width*.7,'a foreshortened ruler should not zoom to fill the screen')
@@ -383,6 +409,7 @@ async function run(engine:typeof chromium) {
     const camera=await browser.newPage({...options,viewport:landscape})
     camera.on('pageerror',e=>errors.push(e.message))
     await camera.goto(s.url)
+    await checkSquarePreview(camera)
     await checkReorientation(camera,name)
     await camera.close()
     const context=await browser.newContext(options)
@@ -689,6 +716,7 @@ async function testUpgrade(page:Page,state:{update:boolean,broken:boolean,unavai
   assert.equal(failed,'redundant')
   assert.ok(state.unavailable>0)
   assert.ok((await versions()).includes(original))
+  assert.equal(await page.locator('.update-notice').count(),0)
   await page.reload()
   await visible(page,'小转弯')
   await tap(page,'全部卡片')
@@ -700,8 +728,11 @@ async function testUpgrade(page:Page,state:{update:boolean,broken:boolean,unavai
   state.broken=false
   await page.evaluate(async()=>{await (await navigator.serviceWorker.ready).update()})
   await waitForState(()=>page.evaluate(async()=>!!(await navigator.serviceWorker.ready).waiting),'update not installed')
+  const notice=page.locator('.update-notice')
+  await notice.waitFor({state:'visible'})
+  assert.match(await notice.innerText(),/新版已下载.*关闭所有魔尺窗口/)
   await tap(page,'本机与备份')
-  await visible(page,'已可离线。关闭所有窗口后再打开，即可更新。')
+  assert.equal(await page.locator('.offline-state').innerText(),await notice.innerText())
   assert.ok((await versions()).includes(original))
   const context=page.context(), url=page.url()
   await page.close()
@@ -715,6 +746,7 @@ async function testUpgrade(page:Page,state:{update:boolean,broken:boolean,unavai
   await tap(updated,'本机与备份')
   await visible(updated,'1 件作品、1 个进度、2 个已完成造型')
   await visible(updated,offlineReady)
+  assert.equal(await updated.locator('.update-notice').count(),0)
   console.log('interrupted upgrade, old cached pictures, successful atomic update and persistence passed')
 }
 
@@ -744,6 +776,7 @@ async function testBrokenInstall() {
     })
     await page.reload()
     await page.setViewportSize({width:768,height:1024})
+    await checkSquarePreview(page)
     await tap(page,'鱼')
     await tap(page,'跟着拼')
     await tap(page,'摆好啦')
