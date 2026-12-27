@@ -1,7 +1,7 @@
 import {
-  Color, CylinderGeometry, DataTexture, DepthTexture, InstancedBufferAttribute, InstancedMesh,
+  Color, CylinderGeometry, DataTexture, DepthTexture, Frustum, InstancedBufferAttribute, InstancedMesh,
   LessEqualCompare, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshBasicMaterial,
-  PerspectiveCamera, RepeatWrapping, Scene, ShaderMaterial, SRGBColorSpace, Texture,
+  PerspectiveCamera, RepeatWrapping, Scene, ShaderMaterial, Sphere, SRGBColorSpace, Texture,
   Vector2, Vector3 as V, Vector4, WebGLRenderer, WebGLRenderTarget
 } from 'three'
 import type { Piece } from '../model/snake.ts'
@@ -14,6 +14,49 @@ import { prismGeometry, prismMatrix } from './prism.ts'
 import { vertexShader, fragmentShader, undercoat, bakedShader } from './acrylic.ts'
 
 const pigments=COLORS.map(hex=>new Color(hex))
+
+// Keep the full shader for ordinary missed frames. A lower display refresh
+// rate alone (e.g. a steady 30 Hz) must not switch the toy to the flat atlas.
+export class MotionBudget {
+  readonly still:number
+  scale:number
+  baked:boolean
+  private samples=0
+  private late=0
+  private stalled=0
+  private smooth=0
+
+  constructor(software=false) {
+    this.still=this.scale=software ? 1 : 2
+    this.baked=software
+  }
+
+  sample(ms:number) {
+    if (ms<5 || ms>750) return
+    if (this.still===2 && this.scale<2) this.smooth=ms<=22 ? this.smooth+1 : 0
+    if (this.scale<1) return
+    if (ms>(this.scale===2 ? 24 : 35)) this.late++
+    if (ms>80) this.stalled++
+    this.samples++
+    if (this.late>=3 || this.stalled>=2) {
+      // Even two large stalls only reduce the pixel count. Require fresh
+      // evidence at 1x before replacing live transmission with a texture.
+      if (this.baked) this.scale=.75
+      else if (this.scale===1) this.baked=true
+      else this.scale=this.stalled>=2 ? 1 : this.scale-.5
+    } else if (this.samples<10) return
+    this.samples=this.late=this.stalled=0
+  }
+
+  // After a sustained smooth run, try more detail on the next gesture
+  // or fold. Never raise the GPU load midway through the current one.
+  settle() {
+    if (this.smooth<60) return
+    this.scale=this.baked ? 1 : this.scale+.5
+    this.baked=false
+    this.samples=this.late=this.stalled=this.smooth=0
+  }
+}
 
 // Filter the mould grain in object space. Without mipmaps the tiny highlights
 // would sparkle on every frame of a slow turn.
@@ -89,49 +132,78 @@ export function webgl(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext) {
   const mesh=new InstancedMesh(geometry,material,capacity)
   mesh.frustumCulled=false
   const matrix=new Matrix4()
+  const frustum=new Frustum()
+  // Every corner is half a unit from the centre on each local cube axis.
+  const bounds=new Sphere(new V(),Math.sqrt(.75))
   const axle=new Mesh(new CylinderGeometry(.19,.19,1,16),new MeshBasicMaterial({color:0xc9d6d1}))
   const axis=new V(0,1,0)
   scene.add(mesh,axle)
-  let probe=0, samples=0, slow=0, limit=2
+  // A CPU rasterizer can spend hundreds of milliseconds on a single
+  // full-size frame. Avoid that first stalled drag. All GPUs (and unknown
+  // renderers) start at full quality and follow measured frame times.
+  const info=gl.getExtension('WEBGL_debug_renderer_info')
+  const software=!!info && /SwiftShader|llvmpipe|software rasterizer/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))
+  const budget=new MotionBudget(software)
+  let probe=0, reduced=false
+  let compact:ReturnType<typeof prismGeometry>|undefined
   return {
-    draw(parts: Piece[], shot: Shot, j: number) {
+    get reduced(){return reduced},
+    draw(parts: Piece[], shot: Shot, j: number, moving=false) {
       if (gl.isContextLost()) return
       const { width, height } = shot
       // The time until the next frame includes the cost of a slow GPU
       // without counting pauses between finger movements.
-      if (limit>1 && !probe) {
+      if (!moving) {
+        if (probe) {cancelAnimationFrame(probe);probe=0}
+        if (reduced) budget.settle()
+      } else if (!probe && (!software || budget.scale>=1)) {
         const start=performance.now()
         probe=requestAnimationFrame(()=>{
           probe=0
-          const interval=performance.now()-start
-          if (interval<5 || interval>1000) return
-          if (interval>35) slow++
-          if (slow>=3) limit=1
-          if (++samples===10) samples=slow=0
+          if (!document.hidden) budget.sample(performance.now()-start)
         })
       }
       // On slower devices the baked shell needs only eight triangles.
       // The separate overlay keeps its full resolution.
-      if (limit===1 && mesh.material===material && atlas().naturalWidth) {
-        canvas.style.filter='none'
+      if (moving && budget.baked && !compact && atlas().naturalWidth) {
+        compact=prismGeometry(true)
         texture.image=atlas()
         texture.needsUpdate=true
-        const compact=prismGeometry(true)
         for (const key of ['dye','flags','frontLight','backLight','plateLight']) {
           compact.setAttribute(key,geometry.getAttribute(key))
         }
+      }
+      if (moving && budget.baked && compact && mesh.material===material) {
+        canvas.style.filter='none'
         mesh.geometry=compact
         mesh.material=baked
+      } else if (!moving && mesh.material===baked) {
+        canvas.style.filter=''
+        mesh.geometry=geometry
+        mesh.material=material
       }
-      const ratio = Math.min(limit,window.devicePixelRatio, Math.sqrt(2600000 / (width*height)))
+      // Returning to a held pose must always give the same detail, even
+      // when the motion budget has changed since the first frame.
+      const still=Math.min(budget.still,window.devicePixelRatio,Math.sqrt(2600000 / (width*height)))
+      const ratio=moving ? Math.min(still,budget.scale) : still
+      reduced=mesh.material===baked || ratio<still
       const w = Math.round(width*ratio), h = Math.round(height*ratio)
       if (canvas.width !== w || canvas.height !== h) renderer.setSize(w,h,false)
       const { right, up, normal, eye, focal } = setCamera(camera,shot)
       // Write the working pieces first so that a faded blocker can reveal
       // the active hinge. Other pieces are drawn nearest first.
       const { visibility, exposure, working, depths }=lighting(parts,right,up,normal,j,eye)
-      const order=parts.map((_,i)=>i).sort((a,b)=>Number(working(b))-Number(working(a)) || depths[b]-depths[a])
-      mesh.count=parts.length
+      // Keep off-screen neighbours in the lighting calculation. Only upload
+      // instances that can reach a pixel of the panned, zoomed view.
+      camera.updateMatrixWorld()
+      frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+      const order:number[]=[]
+      for (let i=0;i<parts.length;i++) {
+        bounds.center.copy(parts[i].center)
+        if (frustum.intersectsSphere(bounds)) order.push(i)
+      }
+      order.sort((a,b)=>Number(working(b))-Number(working(a)) || depths[b]-depths[a])
+      mesh.count=order.length
       order.forEach((i,k)=>{
         const p=parts[i], c=pigments[i%pigments.length]
         mesh.setMatrixAt(k,prismMatrix(p,matrix))
@@ -200,7 +272,7 @@ export function webgl(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext) {
       texture.dispose()
       baked.dispose()
       material.dispose()
-      if (mesh.geometry!==geometry) mesh.geometry.dispose()
+      compact?.dispose()
       geometry.dispose()
       renderer.dispose()
       renderer.forceContextLoss()

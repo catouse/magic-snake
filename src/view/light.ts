@@ -64,17 +64,29 @@ export function lighting(parts: Piece[], right: V, up: V, normal: V, joint = 0, 
   // Approximate the solid angle occupied by neighbouring pieces in the
   // hemisphere over a face. A corner in a fold gets less light than an open
   // edge. The falloff is continuous, including during a turn or a slide.
+  // All samples of one prism share the same shortlist. A corner is at most
+  // sqrt(.75) from the centre; the shadow falls to zero at sqrt(5).
+  const neighbors:V[]=[]
+  const reach2=(Math.sqrt(.75)+Math.sqrt(5))**2
+  let owner=-1, count=0
   function exposure(i:number, point:V, normal:V) {
+    if (owner!==i) {
+      owner=i
+      count=0
+      for (let k=0;k<centers.length;k++) {
+        if (k!==i && parts[i].center.distanceToSquared(centers[k])<=reach2) neighbors[count++]=centers[k]
+      }
+    }
     let shadow=0
-    for (let k=0;k<centers.length;k++) {
-      if (k===i) continue
-      delta.subVectors(centers[k],point)
-      const d2=delta.lengthSq()
+    for (let k=0;k<count;k++) {
+      const p=neighbors[k]
+      const x=p.x-point.x, y=p.y-point.y, z=p.z-point.z
+      const d2=x*x+y*y+z*z
       if (d2>=5) continue
-      const height=normal.dot(delta)
+      const height=normal.x*x+normal.y*y+normal.z*z
       if (height<=0) continue
       const inv=1/Math.sqrt(d2)
-      const lit=Math.max(0,light.dot(delta)*inv)
+      const lit=Math.max(0,(light.x*x+light.y*y+light.z*z)*inv)
       shadow+=height*inv*(.26+.52*lit*lit)*(1-d2/5)**2/(.27+d2)
     }
     return (working(i) ? 1.28 : 1-.46*distance[i])/(1+shadow*1.23)

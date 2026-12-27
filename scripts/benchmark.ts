@@ -68,26 +68,34 @@ for (const profile of ['webkit','chromium','headless-shell']) {
             pointerId,buttons:1,pointerType:'mouse',bubbles:true
           }))
           if (t-start<30000) requestAnimationFrame(orbit)
-          else finish()
+          else requestAnimationFrame(()=>finish()) // flush the last queued gesture
         }
         requestAnimationFrame(orbit)
       })
-      const during=count
-      await new Promise(resolve=>setTimeout(resolve,1000))
       ctx.clearRect=original
       intervals.sort((a,b)=>a-b)
       const at=(fraction:number)=>Number(intervals[Math.floor(fraction*intervals.length)].toFixed(2))
       return {
         backend:gl?'WebGL2':'Canvas2D',renderer,model:model.width,overlay:el.width,
-        frames:intervals.length,draws:during,idle:count-during,
+        frames:intervals.length,draws:count,
         p50:at(.5),p95:at(.95),p99:at(.99),
         within34:Number((100*intervals.filter(t=>t<=34).length/intervals.length).toFixed(2))
       }
     },{x,y})
     await page.mouse.up()
-    console.log(JSON.stringify({profile,browser:browser.version(),bytes:s.size,firstLoad:s.state.bytes,requests:s.state.requests,launches,...stats}))
-    assert.ok(stats.draws>=stats.frames,'active orbit must repaint')
-    assert.equal(stats.idle,0,'stationary model must stop drawing')
+    // Release may restore the inspection frame. Count idle paints only
+    // after the pointer has actually gone up.
+    const rest=await canvas.evaluate(async(el:HTMLCanvasElement)=>{
+      const ctx=el.getContext('2d')!, clear=ctx.clearRect.bind(ctx)
+      let idle=0
+      ctx.clearRect=(...args)=>{idle++;clear(...args)}
+      await new Promise(resolve=>setTimeout(resolve,1000))
+      ctx.clearRect=clear
+      return {idle,restWidth:(el.previousElementSibling as HTMLCanvasElement).width}
+    })
+    console.log(JSON.stringify({profile,browser:browser.version(),bytes:s.size,firstLoad:s.state.bytes,requests:s.state.requests,launches,...stats,...rest}))
+    assert.equal(stats.draws,stats.frames+1,'paint exactly once per gesture frame, including the first')
+    assert.equal(rest.idle,0,'stationary model must stop drawing')
     await page.getByText(paired?'第 40 / 40 步':'第 16 / 25 步',{exact:true}).waitFor()
     if (process.env.SCREENSHOTS) {
       await tap('回正')

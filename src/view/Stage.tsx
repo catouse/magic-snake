@@ -75,6 +75,7 @@ export function Stage(props: StageProps) {
     let step: number|undefined, turn: ReturnType<typeof reorient>
     let aligned=false
     let phase:Phase='idle', elapsed=0, last=0, duration=0, amount=0
+    let shownAt=-1
     let waitForRelease=false, contextLost=false
     let w=0,h=0
     let hits: V[]=[]
@@ -84,6 +85,11 @@ export function Stage(props: StageProps) {
     function resetFraming(){
       if (!waitForRelease) {fingers.clear();pinch=undefined}
       zoom=1;pan=undefined;setPanned(false)
+    }
+    function moving(){
+      if (fingers.size && drag>4) return true
+      if (latest.current.paused || waitForRelease) return false
+      return phase==='turning' || phase==='approaching' || (phase==='playing' && amount>0 && amount<1)
     }
     const redraw=()=>{
       if (gestureFrame) {
@@ -120,8 +126,12 @@ export function Stage(props: StageProps) {
         pan.y=clamp(pan.y,Math.min(0,my-p.y),Math.max(0,h-my-p.y))
         shot.pan=pan
       }
-      shown=move ? rotated(parts,move,amount) : joining ? assemble(parts,joining,amount) : parts
-      const drawn=paint.draw(shown,shot,turning ? 0 : joint)
+      // A camera gesture changes the projection, not the hinge positions.
+      if (shownAt!==amount) {
+        shown=move ? rotated(parts,move,amount) : joining ? assemble(parts,joining,amount) : parts
+        shownAt=amount
+      }
+      const drawn=paint.draw(shown,shot,turning ? 0 : joint,moving())
       // The overlay stays empty until the new seam comes into view.
       if (turning && elapsed>0) return
       ctx.clearRect(0,0,w,h)
@@ -225,7 +235,11 @@ export function Stage(props: StageProps) {
     function sync(){
       cancel()
       const p=latest.current
-      if (disposed || contextLost || document.hidden || p.paused || waitForRelease) return
+      if (disposed || contextLost || document.hidden) return
+      if (p.paused || waitForRelease) {
+        if (paint.reduced && !moving()) redraw()
+        return
+      }
       if (phase==='idle') {
         if (p.loop && (move || joining)) timer=window.setTimeout(play,1400/(p.speed??1))
         return
@@ -319,6 +333,7 @@ export function Stage(props: StageProps) {
       cancel()
       waitForRelease=false
       parts=shape(p.pose,p.pair)
+      shownAt=-1
       joining=p.joining ? p.pair : undefined
       move=p.move
       duration=p.editor ? 380 : joining ? 2800 : move && Math.abs(move[1])===2 ? 2100 : 1550
@@ -398,6 +413,7 @@ export function Stage(props: StageProps) {
       const prev=fingers.get(e.pointerId)
       if(!prev)return
       const now=positions(e)
+      const interrupted=phase==='turning'
       const folding=move && step!==undefined
       if(fingers.size===1){
         // Lifting two fingers a moment apart must not rotate the ruler.
@@ -422,17 +438,16 @@ export function Stage(props: StageProps) {
         }
       }
       fingers.set(e.pointerId,now)
-      if (drag>4 && (phase==='waiting' || latest.current.pair || !joint)) setAdjusted(true)
-      if (pinch && folding) {
-        // Combine the two pointer events into one paint, even while paused.
-        if (!gestureFrame) gestureFrame=requestAnimationFrame(redraw)
-        return
-      }
-      redraw()
+      if (drag<=4) return
+      if (phase==='waiting' || latest.current.pair || !joint) setAdjusted(true)
+      // Keep every rotation delta, but paint only the latest view per frame.
+      // A running fold consumes the pending gesture in its own redraw.
+      if (interrupted) redraw()
+      else if (!gestureFrame) gestureFrame=requestAnimationFrame(redraw)
     }
     function up(e: PointerEvent) {
       if (!fingers.delete(e.pointerId)) return
-      if (gestureFrame) redraw()
+      if (gestureFrame || (paint.reduced && !moving())) redraw()
       if (!fingers.size) pinch=undefined
       if (waitForRelease && !fingers.size) { waitForRelease=false;sync();return }
       if (e.type!=='pointerup' || drag>7 || !latest.current.onPick || phase!=='idle') return
@@ -479,7 +494,11 @@ export function Stage(props: StageProps) {
     document.addEventListener('visibilitychange',visibility)
     canvas.addEventListener('webglcontextlost',lost)
     canvas.addEventListener('webglcontextrestored',restored)
-    const observer=new ResizeObserver(()=>{measure();redraw()})
+    const observer=new ResizeObserver(()=>{
+      // load() already sized and painted the first frame of a new step.
+      if (w===root.clientWidth && h===root.clientHeight) return
+      measure();redraw()
+    })
     observer.observe(root)
     atlas().addEventListener('load',redraw)
     return ()=>{

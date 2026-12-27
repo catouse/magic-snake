@@ -60,9 +60,9 @@ async function dragAndCenter(page:Page) {
   await page.mouse.down()
   await page.mouse.move(x+96,y-75,{steps:9})
   await page.mouse.up()
-  assert.notDeepEqual(await overlay.screenshot(),before,'drag should change the view')
+  assert.ok(!(await overlay.screenshot()).equals(before),'drag should change the view')
   await tap(page,'回正')
-  assert.deepEqual(await overlay.screenshot(),before,'return to the preset camera')
+  assert.ok((await overlay.screenshot()).equals(before),'return to the preset camera')
 }
 
 async function coloredPixels(page:Page,axis:'row'|'column') {
@@ -79,12 +79,12 @@ async function coloredPixels(page:Page,axis:'row'|'column') {
   return counts
 }
 
-async function dragStage(page:Page,dx:number,dy:number) {
+async function dragStage(page:Page,dx:number,dy:number,steps=1) {
   const box=(await page.locator('.stage').boundingBox())!
   const x=box.x+box.width/2, y=box.y+box.height/2
   await page.mouse.move(x,y)
   await page.mouse.down()
-  await page.mouse.move(x+dx,y+dy)
+  await page.mouse.move(x+dx,y+dy,{steps})
   await page.mouse.up()
 }
 
@@ -136,6 +136,30 @@ async function checkPerspective(page:Page) {
   }
 }
 
+// Pausing a reduced frame restores the finish. Compare the actual lens
+// and pose across that transition, then require pixel equality at rest.
+async function checkPause(page:Page) {
+  const model=page.locator('.stage canvas').first()
+  const frame=()=>model.screenshot({scale:'css'})
+  const state=()=>model.evaluate((c:HTMLCanvasElement)=>{
+    const gl=c.getContext('webgl2')
+    const matrices=gl && ['projectionMatrix','modelViewMatrix'].map(key=>{
+      const program=gl.getParameter(gl.CURRENT_PROGRAM)
+      return Array.from(gl.getUniform(program,gl.getUniformLocation(program,key)!))
+    })
+    return {matrices,width:c.width,baked:c.style.filter==='none'}
+  })
+  const inMotion=await state(), before=await frame()
+  await button(page,'暂停').dispatchEvent('click')
+  const atRest=await state(), paused=await frame()
+  assert.deepEqual(atRest.matrices,inMotion.matrices,'restoring detail must not move the ruler')
+  assert.ok(!atRest.baked && atRest.width>=inMotion.width)
+  if (!inMotion.baked && inMotion.width===atRest.width) assert.ok(paused.equals(before))
+  await page.clock.fastForward(15000)
+  assert.ok((await frame()).equals(paused),'paused frame must remain unchanged')
+  return before
+}
+
 async function checkReorientation(page:Page,name:string) {
   await tap(page,'鱼')
   await tap(page,'跟着拼')
@@ -151,7 +175,9 @@ async function checkReorientation(page:Page,name:string) {
   await overlay.evaluate((c:HTMLCanvasElement)=>{
     const ctx=c.getContext('2d')!
     const clear=ctx.clearRect.bind(ctx)
+    let paints=0
     ctx.clearRect=(...args)=>{
+      c.dataset.paints=String(++paints)
       if (!c.dataset.firstHeight && document.querySelector('.scrub')) c.dataset.firstHeight=String(c.height)
       delete c.dataset.seam;delete c.dataset.arrow;clear(...args)
     }
@@ -234,9 +260,15 @@ async function checkReorientation(page:Page,name:string) {
   }
   await click('看全尺')
   assert.equal(await seam(),original)
-  await dragStage(page,52,34)
+  // With the clock paused, all six moves arrive before the next frame.
+  // Releasing the pointer must flush the final pose exactly once.
+  const paints=async()=>Number(await overlay.getAttribute('data-paints'))
+  const start=await paints()
+  await dragStage(page,52,34,6)
   const rotated=await seam()
   assert.notEqual(rotated,original)
+  await advance(32)
+  assert.equal(await paints(),start+1,'merge rapid input and cancel the queued paint on release')
   await overlay.dispatchEvent('wheel',{deltaY:-200,cancelable:true})
   const adjusted=await seam()
   assert.notEqual(adjusted,rotated)
@@ -284,13 +316,10 @@ async function checkReorientation(page:Page,name:string) {
   await advance(550)
   assert.ok(await turning())
   assert.ok(!await marked(),'no fold cues while rotating')
-  const before=await frame()
-  await click('暂停')
-  await advance(15000)
-  assert.ok((await frame()).equals(before),'pause during a turn')
+  const before=await checkPause(page)
   await click('继续')
   await advance(910)
-  assert.notDeepEqual(await frame(),before,'the camera must move')
+  assert.ok(!(await frame()).equals(before),'the camera must move')
   assert.ok(!await marked())
   await picture(page,name+'-reorient')
   await advance(940)
@@ -310,7 +339,7 @@ async function checkReorientation(page:Page,name:string) {
   assert.equal(await seam(),whole,'no automatic close-up after Continue')
   const ready=await frame()
   await advance(200)
-  assert.deepEqual(await frame(),ready,'pause at the new angle before folding')
+  assert.ok((await frame()).equals(ready),'pause at the new angle before folding')
   await advance(300)
   await advance(700)
   assert.notDeepEqual(await frame(),ready,'the hinge must move after the pause')
@@ -367,7 +396,7 @@ async function checkReorientation(page:Page,name:string) {
   assert.equal(await seam(),custom)
   const selected=await frame()
   await advance(8000)
-  assert.deepEqual(await frame(),selected,'release keeps the chosen frame')
+  assert.ok((await frame()).equals(selected),'release keeps the chosen frame')
   await click('继续')
   await advance(420)
   assert.ok(Math.abs(await progress()-70)<1,'continue from halfway without the initial hold')
@@ -383,7 +412,7 @@ async function checkReorientation(page:Page,name:string) {
     assert.ok(Math.abs(await progress()-target)<1)
     assert.equal(await seam(),custom,'scrubbing only moves the free end')
     if (target===0) assert.notDeepEqual(await frame(),complete)
-    if (target===100) assert.deepEqual(await frame(),complete)
+    if (target===100) assert.ok((await frame()).equals(complete),'seek to the settled frame')
   }
   await page.mouse.up()
   await click('循环本步')
@@ -392,10 +421,10 @@ async function checkReorientation(page:Page,name:string) {
   await picture(page,name+'-scrub')
   await click('继续')
   await advance(1200)
-  assert.deepEqual(await frame(),complete)
+  assert.ok((await frame()).equals(complete),'finish the loop in the chosen view')
   await page.touchscreen.tap(mid,row)
   await advance(8000)
-  assert.deepEqual(await frame(),selected,'scrub back from the loop delay and cancel its timer')
+  assert.ok((await frame()).equals(selected),'scrub back from the loop delay and cancel its timer')
   await click('循环本步')
   await click('继续')
   await advance(1200)
@@ -419,7 +448,7 @@ async function checkReorientation(page:Page,name:string) {
   await page.mouse.move(x+50,y+20)
   const held=await frame()
   await advance(5000)
-  assert.deepEqual(await frame(),held,'wait for the drag to finish')
+  assert.ok((await frame()).equals(held),'wait for the drag to finish')
   await page.mouse.up()
   assert.ok(await waiting(),'keep the chosen angle after release')
   await settle()
@@ -466,7 +495,7 @@ async function checkLoop(page:Page) {
   await page.waitForTimeout(2400)
   const stopped=await overlay.screenshot()
   await page.waitForTimeout(1750)
-  assert.deepEqual(await overlay.screenshot(),stopped,'stopped loop must stay at the result')
+  assert.ok((await overlay.screenshot()).equals(stopped),'stopped loop must stay at the result')
   await tap(page,'重播')
   await page.waitForTimeout(660)
   await tap(page,'暂停')
@@ -559,15 +588,14 @@ async function checkPair(page:Page,name:string) {
   const separate=await model.screenshot({scale:'css'})
   await page.clock.fastForward(460)
   await page.clock.fastForward(1360)
-  const moving=await model.screenshot({scale:'css'})
+  const slider=page.getByRole('slider',{name:'本步播放进度'})
+  assert.equal(Number(await slider.inputValue()),50)
   await picture(page,name+'-slide')
-  await button(page,'暂停').dispatchEvent('click')
-  await page.clock.fastForward(10000)
-  assert.ok((await model.screenshot({scale:'css'})).equals(moving),'pause the two-ruler assembly')
+  const moving=await checkPause(page)
+  assert.equal(Number(await slider.inputValue()),50,'pause the two-ruler assembly at its midpoint')
   await button(page,'继续').dispatchEvent('click')
   await page.clock.fastForward(1600)
   const joined=await model.screenshot({scale:'css'})
-  const slider=page.getByRole('slider',{name:'本步播放进度'})
   const bar=(await slider.boundingBox())!
   await page.touchscreen.tap(bar.x+bar.width/2,bar.y+bar.height/2)
   await page.clock.fastForward(8000)
@@ -575,7 +603,7 @@ async function checkPair(page:Page,name:string) {
   assert.notDeepEqual(await model.screenshot({scale:'css'}),joined)
   await button(page,'继续').dispatchEvent('click')
   await page.clock.fastForward(1500)
-  assert.deepEqual(await model.screenshot({scale:'css'}),joined,'resume the remaining half of the slide')
+  assert.ok((await model.screenshot({scale:'css'})).equals(joined),'resume the remaining half of the slide')
   await page.clock.resume()
   assert.notDeepEqual(separate,moving)
   assert.notDeepEqual(moving,joined)

@@ -1,4 +1,4 @@
-import { Vector3 as V } from 'three'
+import { Box2, Vector3 as V } from 'three'
 import type { Move, Piece } from '../model/snake.ts'
 import { color, hinge, QUARTER } from '../model/snake.ts'
 import { basis, faces } from '../model/view.ts'
@@ -65,6 +65,13 @@ function hiddenIntervals(a:V, b:V, list:Face[], normal:V, eye?:V) {
 
 function projectPath(path:V[], {project,eye,normal}:ReturnType<typeof projection>, list:Face[], closed=false) {
   const points=path.map(project)
+  // Reject distant faces once for the entire arc, before doing exact
+  // depth and edge tests on each of its 36 short segments.
+  if (points.length>4) {
+    const arc=new Box2().setFromPoints(points).expandByScalar(.001)
+    const face=new Box2()
+    list=list.filter(f=>arc.intersectsBox(face.setFromPoints(f.points.map(project))))
+  }
   const visible: [V,V][]=[]
   const count=closed ? path.length : path.length-1
   for (let i=0;i<count;i++) {
@@ -166,7 +173,8 @@ export function snapshot(ctx: CanvasRenderingContext2D, parts: Piece[], shot: Sh
 function fallback(canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext('2d')!
   return {
-    draw(parts: Piece[], shot: Shot, j: number): Face[] | undefined {
+    reduced:false,
+    draw(parts: Piece[], shot: Shot, j: number, _moving:boolean): Face[] | undefined {
       const ratio = Math.min(2, window.devicePixelRatio)
       const w = Math.round(shot.width*ratio), h = Math.round(shot.height*ratio)
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h }
@@ -197,9 +205,10 @@ export function painter(canvas: HTMLCanvasElement) {
     if (!disposed) ready(fallback(canvas))
   })
   return {
-    draw(parts: Piece[], shot: Shot, j: number) {
-      if (driver) return driver.draw(parts,shot,j)
-      pending=[parts,shot,j]
+    get reduced(){return driver?.reduced},
+    draw(parts: Piece[], shot: Shot, j: number, moving:boolean) {
+      if (driver) return driver.draw(parts,shot,j,moving)
+      pending=[parts,shot,j,moving]
     },
     dispose() {
       disposed=true
