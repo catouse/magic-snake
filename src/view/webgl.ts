@@ -232,6 +232,7 @@ export function webgl(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext) {
         scene.overrideMaterial=null
       } else material.uniforms.offset.value=0
       renderer.render(scene,camera)
+      return list
     },
     dispose() {
       map.dispose()

@@ -8,7 +8,7 @@ import type { Move, Piece, Pose } from '../model/snake.ts'
 import { gripPoint, turnView } from '../model/guide.ts'
 import { cameraDistance, displayView, framing, orientation, START_VIEW, toView } from '../model/view.ts'
 import type { View } from '../model/view.ts'
-import { atlas, painter, projection } from './draw.ts'
+import { atlas, painter, projection, seamOutline } from './draw.ts'
 import type { Shot } from './draw.ts'
 import { overviewScale, reorient } from './reorient.ts'
 
@@ -115,13 +115,14 @@ export function Stage(props: StageProps) {
         shot.pan=pan
       }
       shown=move ? rotated(parts,move,amount) : joining ? assemble(parts,joining,amount) : parts
-      paint.draw(shown,shot,turning ? 0 : joint)
+      const drawn=paint.draw(shown,shot,turning ? 0 : joint)
       // The overlay stays empty until the new seam comes into view.
       if (turning && elapsed>0) return
       ctx.clearRect(0,0,w,h)
       if (turning) return
       const {scale}=shot
-      const {project}=projection(shot)
+      const camera=projection(shot)
+      const {project}=camera
       if (joint) hits=shown.slice(1).map((_,k)=>project(hinge(shown,k+1).pivot))
       if (!joint || !pivot) return
       const middle=project(pivot)
@@ -135,20 +136,28 @@ export function Stage(props: StageProps) {
         }
       }
       const {axis}=hinge(parts,joint)
-      const across = parts[joint-1].enter
-      const side=new V().crossVectors(axis,across)
-      const corners=[[-1,-1],[-1,1],[1,1],[1,-1]].map(([a,b])=>
-        project(pivot.clone().addScaledVector(across,a*.52).addScaledVector(side,b*.52)))
+      const {corners,visible}=seamOutline(shown,joint,camera,drawn)
       const outline = (stroke:string,line:number) => {
         ctx.lineJoin='round'
         ctx.lineCap='round'
         ctx.lineWidth=line+4;ctx.strokeStyle='#fff';ctx.stroke()
         ctx.lineWidth=line;ctx.strokeStyle=stroke;ctx.stroke()
       }
+      // Lay a faint dashed guide behind the exposed sections of the rim.
+      const line=clamp(scale*.055,2.5,5)
+      ctx.save()
+      ctx.globalAlpha=scale<28 ? .5 : .74
+      if (scale>=28) ctx.setLineDash([line*1.25,line*2.1])
       ctx.beginPath()
       corners.forEach((v,i)=>i===0?ctx.moveTo(v.x,v.y):ctx.lineTo(v.x,v.y))
       ctx.closePath()
-      outline('#075f54',clamp(scale*.055,2.5,5))
+      outline('#075f54',line*.63)
+      ctx.restore()
+      ctx.beginPath()
+      for (const [a,b] of visible) {
+        ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y)
+      }
+      outline('#075f54',line)
       ctx.beginPath();ctx.arc(middle.x,middle.y,clamp(scale*.075,4,7),0,Math.PI*2)
       ctx.fillStyle='#fff';ctx.fill()
       ctx.lineWidth=2;ctx.strokeStyle='#075f54';ctx.stroke()

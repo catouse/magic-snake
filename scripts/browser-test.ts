@@ -190,6 +190,19 @@ async function checkReorientation(page:Page,name:string) {
   await click('看近点')
   const close=await seam()
   assert.notEqual(close,original)
+  assert.ok(await overlay.evaluate((c:HTMLCanvasElement)=>{
+    const ctx=c.getContext('2d')!, p:number[]=JSON.parse(c.dataset.seam!)
+    const pixels=ctx.getImageData(0,0,c.width,c.height).data
+    const edge=(i:number)=>Array.from({length:41},(_,k)=>{
+      const t=.1+k*.02
+      const x=Math.floor((p[i]*(1-t)+p[i+2]*t)*c.width/c.clientWidth)
+      const y=Math.floor((p[i+1]*(1-t)+p[i+3]*t)*c.height/c.clientHeight)
+      return pixels[(y*c.width+x)*4+3]
+    })
+    const front=edge(0), back=edge(4)
+    return Math.min(...front)>250 && Math.min(...back)<10 && Math.max(...back)>120 && Math.max(...back)<250
+      && !ctx.getLineDash().length && ctx.globalAlpha===1
+  }),'solid front edge, translucent dashes behind the moving piece, solid cues afterwards')
   if(name==='chromium'){
     await twoFingers(page,[40,40,40],455,-180)
     const pos:number[]=JSON.parse((await seam())!)

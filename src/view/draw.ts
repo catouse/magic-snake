@@ -1,10 +1,11 @@
 import { Vector3 as V } from 'three'
 import type { Piece } from '../model/snake.ts'
 import { color } from '../model/snake.ts'
-import { basis } from '../model/view.ts'
+import { basis, faces } from '../model/view.ts'
 import type { View } from '../model/view.ts'
 import { FIXED_OPACITY, lighting } from './light.ts'
 import { surfaces } from './surface.ts'
+import type { Face } from './surface.ts'
 
 export interface Shot {
   view: View
@@ -31,6 +32,54 @@ export function projection(shot: Shot) {
   return { ...b, project, eye }
 }
 
+// Clip the edge a..b to the region behind each drawn face. The face plane
+// sets the depth, and each side and the eye form a plane bounding the view.
+function hiddenIntervals(a:V, b:V, list:Face[], normal:V, eye?:V) {
+  const hidden:[number,number][]=[]
+  const side=new V(), ray=new V()
+  let lo=0, hi=1
+  function clip(n:V, p:V, offset=1e-9) {
+    const limit=n.dot(p)+offset
+    const x=n.dot(a)-limit, y=n.dot(b)-limit
+    if (x>=0 && y>=0) return false
+    if (x>=0) lo=Math.max(lo,x/(x-y))
+    if (y>=0) hi=Math.min(hi,x/(x-y))
+    return lo<hi
+  }
+  face: for (const {points,normal:n} of list) {
+    lo=0;hi=1
+    // A face cannot hide its own rim. Adjacent faces share their edges.
+    if (!clip(n,points[0],-1e-7)) continue
+    let p=points[points.length-1]
+    for (const q of points) {
+      side.subVectors(q,p).cross(eye ? ray.subVectors(eye,p) : normal)
+      if (!clip(side,p)) continue face
+      p=q
+    }
+    if (lo===0 && hi===1) return [[0,1]]
+    hidden.push([lo,hi])
+  }
+  return hidden.sort((x,y)=>x[0]-y[0])
+}
+
+// The fixed cap stays in place even when the other cap twists or slides.
+export function seamOutline(parts: Piece[], joint: number, {project,eye,normal}: ReturnType<typeof projection>,
+  list=surfaces(parts,normal,joint,eye)) {
+  const rim=faces(parts[joint-1])[4].points
+  const visible: [V,V][]=[]
+  for (let i=0;i<4;i++) {
+    const a=rim[i], b=rim[(i+1)%4]
+    const at=(t:number)=>project(a.clone().lerp(b,t))
+    let start=0
+    for (const [lo,hi] of hiddenIntervals(a,b,list,normal,eye)) {
+      if (lo-start>1e-6) visible.push([at(start),at(lo)])
+      start=Math.max(start,hi)
+    }
+    if (1-start>1e-6) visible.push([at(start),at(1)])
+  }
+  return {corners:rim.map(project),visible}
+}
+
 let artwork: HTMLImageElement
 export function atlas() {
   if (!artwork) {
@@ -47,7 +96,8 @@ export function snapshot(ctx: CanvasRenderingContext2D, parts: Piece[], shot: Sh
   const ratio = ctx.canvas.width/shot.width
   ctx.resetTransform()
   ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height)
-  for (const f of surfaces(parts,normal,joint,eye)) {
+  const list=surfaces(parts,normal,joint,eye)
+  for (const f of list) {
     const pts = f.points.map(project)
     const value=shade(f)
     // A projected rectangle is no longer a parallelogram. Map both
@@ -83,16 +133,17 @@ export function snapshot(ctx: CanvasRenderingContext2D, parts: Piece[], shot: Sh
       ctx.restore()
     }
   }
+  return list
 }
 
 function fallback(canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext('2d')!
   return {
-    draw(parts: Piece[], shot: Shot, j: number) {
+    draw(parts: Piece[], shot: Shot, j: number): Face[] | undefined {
       const ratio = Math.min(2, window.devicePixelRatio)
       const w = Math.round(shot.width*ratio), h = Math.round(shot.height*ratio)
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h }
-      snapshot(ctx,parts,shot,j)
+      return snapshot(ctx,parts,shot,j)
     },
     dispose() {}
   }
@@ -120,8 +171,8 @@ export function painter(canvas: HTMLCanvasElement) {
   })
   return {
     draw(parts: Piece[], shot: Shot, j: number) {
-      if (driver) driver.draw(parts,shot,j)
-      else pending=[parts,shot,j]
+      if (driver) return driver.draw(parts,shot,j)
+      pending=[parts,shot,j]
     },
     dispose() {
       disposed=true

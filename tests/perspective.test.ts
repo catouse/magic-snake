@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { PerspectiveCamera, Quaternion, Vector3 as V } from 'three'
 import { playable } from '../src/data/catalog.ts'
 import { shape } from '../src/model/pair.ts'
-import { frames, geometry, straight, vertices } from '../src/model/snake.ts'
+import { frames, geometry, hinge, rotated, straight, vertices } from '../src/model/snake.ts'
 import { cameraDistance, displayView, framing, orientation, START_VIEW, toView } from '../src/model/view.ts'
-import { projection } from '../src/view/draw.ts'
+import { projection, seamOutline } from '../src/view/draw.ts'
 import { setCamera } from '../src/view/webgl.ts'
 
 test('whichever end turns towards the child gets larger, with equal ends when flat',()=>{
@@ -73,4 +73,46 @@ test('a pan moves the model and markers equally at every depth, then clears on r
       assert.ok(Math.abs((1-y)*shot.height/2-expected.y)<1e-6)
     }
   }
+})
+
+test('the near rim swaps sides when viewing the two caps from behind',()=>{
+  const parts=geometry(straight(2))
+  const shot={origin:hinge(parts,1).pivot,width:600,height:400,distance:40,scale:140}
+  for (const side of [1,-1]) {
+    for (const tilt of [-.5,.5]) {
+      const camera=projection({...shot,view:[1,0,0,0,side,tilt]})
+      const {corners:[a,b,c,d],visible}=seamOutline(parts,1,camera)
+      const near=side===1 ? [a,b] : [c,d]
+      const end=tilt<0 ? [d,a] : [b,c]
+      assert.equal(visible.length,2)
+      for (const [p,q] of [near,end]) assert.ok(visible.some(([x,y])=>x.equals(p) && y.equals(q)))
+    }
+  }
+})
+
+test('at 45 degrees the turning square hides only the middle of the front edge',()=>{
+  const parts=geometry(straight(2))
+  const origin=hinge(parts,1).pivot
+  const camera=projection({view:[1,0,0,0,1,-.5],origin,width:600,height:400,distance:40,scale:140,pan:{x:41,y:-52}})
+  const {corners}=seamOutline(parts,1,camera)
+  const turning=rotated(parts,[1,1],.5)
+  const folded=seamOutline(turning,1,camera)
+  assert.deepEqual(folded.corners,corners)
+  const [[left,start],[end,right]]=folded.visible
+  assert.deepEqual([left,right],corners.slice(0,2))
+  // Intersect the rotated square |x| + |z| = sqrt(1/2) with z = 1/2.
+  const half=Math.SQRT1_2-.5
+  assert.ok(start.distanceTo(camera.project(new V(-half,.5,.5)))<.001)
+  assert.ok(end.distanceTo(camera.project(new V(half,.5,.5)))<.001)
+})
+
+test('a side view through the open joint shows the rim on either side of the axle',()=>{
+  const parts=geometry(straight(2)), origin=hinge(parts,1).pivot
+  parts[1].center.y+=.2
+  const camera=projection({view:[1,0,0,0,1,-.1],origin,width:600,height:400,scale:140,distance:40})
+  const {corners:[,,c,d],visible}=seamOutline(parts,1,camera)
+  const back=visible.filter(([a,b])=>a.y===c.y && b.y===d.y)
+  assert.equal(back.length,2)
+  assert.ok(back[0][0].equals(c) && back[1][1].equals(d))
+  assert.ok(back[1][0].x<300 && back[0][1].x>300)
 })
