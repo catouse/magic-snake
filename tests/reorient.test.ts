@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import { playable } from '../src/data/catalog.ts'
 import { turnView } from '../src/model/guide.ts'
 import { lessonSteps } from '../src/model/lesson.ts'
-import { geometry, hinge, vertices } from '../src/model/snake.ts'
+import { geometry, hinge, rotated, vertices } from '../src/model/snake.ts'
 import { cameraDistance, framing, orientation, START_VIEW } from '../src/model/view.ts'
 import { projection } from '../src/view/draw.ts'
-import { reorient } from '../src/view/reorient.ts'
+import { overviewScale, reorient } from '../src/view/reorient.ts'
 
 const landscape={width:1093,height:433}, portrait={width:704,height:832}
 
@@ -75,6 +75,41 @@ test('all guided rotations keep the whole starting pose in frame in both orienta
           if (model.card===11 && i===6) assert.ok(Math.hypot(right-left,bottom-top)>220,'dinosaur tail seen end-on')
         }
         assert.ok(prev.angleTo(orientation(target))<1e-6,label)
+      }
+    }
+  }
+})
+
+test('the alignment stop fits the entire upcoming fold without moving the camera',()=>{
+  for (const model of playable) {
+    const steps=lessonSteps(model)
+    let view=START_VIEW
+    for (const [i,{move}] of steps.entries()) {
+      if (!move) {view=START_VIEW;continue}
+      const parts=geometry(steps[i-1].pose), points=parts.flatMap(vertices)
+      const target=turnView(parts,move), distance=cameraDistance(points)
+      const from={...landscape,view,distance,origin:parts[0].center,scale:90}
+      const path=reorient(from,target,points,true,distance)
+      view=target
+      if (!path) continue
+      const label=model.name+' '+i
+      // Check intermediate positions between the samples used for framing.
+      const sweep=Array.from({length:33},(_,k)=>rotated(parts,move,k/32).flatMap(vertices))
+      const stride=Math.abs(move[1])===2 ? 4 : 8
+      const b=framing(sweep.filter((_,k)=>k%stride===0).flat(),view,distance)
+      for (const size of [landscape,portrait]) {
+        const {width,height}=size
+        const dest={...size,view,distance,origin:b.center,scale:overviewScale(width,height,b.width,b.height)}
+        const last=path.frame(path.aligned-1,dest,1,true)
+        const stopped=path.frame(path.aligned,dest,1,true)
+        assert.deepEqual(stopped,dest,label)
+        const pivot=hinge(parts,move[0]).pivot
+        const {project}=projection(stopped)
+        assert.ok(projection(last).project(pivot).distanceTo(project(pivot))<.2,label+' jumps when stopping')
+        for(const frame of sweep) for(const point of frame) {
+          const {x,y}=project(point)
+          assert.ok(x>=10 && x<=width-10 && y>=10 && y<=height-10,label)
+        }
       }
     }
   }

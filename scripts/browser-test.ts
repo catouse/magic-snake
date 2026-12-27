@@ -127,6 +127,20 @@ async function checkReorientation(page:Page,name:string) {
   const model=page.locator('.stage canvas').first()
   const overlay=page.locator('.stage canvas[role=img]')
   const frame=()=>model.screenshot({scale:'css'})
+  // The four projected corners encode the seam's position, angle and size.
+  // Read the path before it is stroked, independently of moving arrows.
+  await overlay.evaluate((c:HTMLCanvasElement)=>{
+    const ctx=c.getContext('2d')!
+    const move=ctx.moveTo.bind(ctx),line=ctx.lineTo.bind(ctx),close=ctx.closePath.bind(ctx)
+    let points:number[]=[]
+    ctx.moveTo=(x,y)=>{points=[x,y];move(x,y)}
+    ctx.lineTo=(x,y)=>{points.push(x,y);line(x,y)}
+    ctx.closePath=()=>{
+      if(points.length===8)c.dataset.seam=JSON.stringify(points)
+      close()
+    }
+  })
+  const seam=()=>overlay.getAttribute('data-seam')
   const marked=()=>overlay.evaluate((c:HTMLCanvasElement)=>
     c.getContext('2d')!.getImageData(0,0,c.width,c.height).data.some(v=>v>0))
   const turning=()=>page.getByText('先转整把魔尺',{exact:true}).isVisible()
@@ -146,9 +160,41 @@ async function checkReorientation(page:Page,name:string) {
   assert.ok(await turning(),'from setup to the first fold')
   await advance(3200)
   assert.ok(await waiting(),'a long frame must not skip the first stop')
+  const original=await seam()
+  assert.ok(original && await button(page,'看近点').isVisible())
+  await click('看近点')
+  const close=await seam()
+  assert.notEqual(close,original)
+  await click('看全尺')
+  assert.equal(await seam(),original)
+  await dragStage(page,52,34)
+  const rotated=await seam()
+  assert.notEqual(rotated,original)
+  await overlay.dispatchEvent('wheel',{deltaY:-200,cancelable:true})
+  const adjusted=await seam()
+  assert.notEqual(adjusted,rotated)
+  await advance(10000)
+  assert.ok(await waiting())
+  assert.equal(await seam(),adjusted)
+  await click('回正')
+  assert.equal(await seam(),original)
   await click('重看转向')
   assert.ok(await turning() && !await marked())
-  await settle()
+  await advance(3200)
+  await click('看近点')
+  await dragStage(page,44,-26)
+  await overlay.dispatchEvent('wheel',{deltaY:135,cancelable:true})
+  const chosen=await seam()
+  assert.notEqual(chosen,close)
+  await click('继续')
+  for (const ms of [200,680,800,1200]) {
+    await advance(ms)
+    assert.equal(await seam(),chosen,'keep the adjusted close-up throughout the fold')
+  }
+  await click('重播')
+  assert.equal(await seam(),chosen,'replay from the chosen camera')
+  await advance(3000)
+  await click('回正')
   await click('下一步')
   await advance(550)
   assert.ok(await turning())
@@ -165,6 +211,7 @@ async function checkReorientation(page:Page,name:string) {
   await advance(940)
   assert.ok(await waiting() && await marked(),'locate the seam on the whole ruler')
   const wide=await frame()
+  const whole=await seam()
   await picture(page,name+'-aligned')
   await click('循环本步')
   await advance(60000)
@@ -173,14 +220,16 @@ async function checkReorientation(page:Page,name:string) {
   await click('关闭')
   assert.ok(await waiting() && (await frame()).equals(wide),'stay aligned until explicitly continued')
   await click('继续')
-  await advance(600)
+  await advance(160)
   assert.ok(!await waiting() && await marked())
+  assert.equal(await seam(),whole,'no automatic close-up after Continue')
   const ready=await frame()
   await advance(200)
   assert.deepEqual(await frame(),ready,'pause at the new angle before folding')
   await advance(300)
   await advance(700)
   assert.notDeepEqual(await frame(),ready,'the hinge must move after the pause')
+  assert.equal(await seam(),whole,'the working seam stays still while the tail moves')
   await picture(page,name+'-fold')
   await click('重播')
   assert.ok(!await turning(),'replay just the hinge')
@@ -208,7 +257,32 @@ async function checkReorientation(page:Page,name:string) {
   await click('播放速度')
   await click('1×')
   await click('下一步')
-  await settle()
+  await advance(3200)
+  assert.ok(await waiting())
+  await dragStage(page,46,32)
+  const turned=await seam()
+  if(name==='chromium'){
+    const input=await page.context().newCDPSession(page)
+    const box=(await overlay.boundingBox())!
+    const x=box.x+box.width/2,y=box.y+box.height/2
+    const fingers=(gap:number)=>[{id:1,x:x-gap,y},{id:2,x:x+gap,y}]
+    await input.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:fingers(60)})
+    for(const gap of [70,80,90,84]) {
+      await input.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:fingers(gap)})
+    }
+    await input.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+    await input.detach()
+  } else await overlay.dispatchEvent('wheel',{deltaY:-170,cancelable:true})
+  const custom=await seam()
+  assert.ok(custom!==turned && await waiting(),'pinch or wheel to zoom without resuming')
+  await picture(page,name+'-chosen')
+  await click('继续')
+  await advance(1220)
+  assert.equal(await seam(),custom,'retain whole-ruler rotation and zoom')
+  await picture(page,name+'-chosen-fold')
+  await advance(2000)
+  assert.equal(await seam(),custom)
+  await click('回正')
   await click('下一步')
   assert.ok(!await turning(),'steps 3 and 4 have the same angle')
   await click('上一步')
@@ -248,7 +322,7 @@ async function checkReorientation(page:Page,name:string) {
   assert.ok(!await turning() && await marked(),'respect reduced motion')
   await settle()
   await visible(page,'第 4 / 5 步')
-  console.log(name,'orientation, waiting, pause, speed changes, replay, gesture and reduced motion passed')
+  console.log(name,'turn, adjust, fold without reframing, pause, speed, replay and reduced motion passed')
 }
 
 async function checkLoop(page:Page) {

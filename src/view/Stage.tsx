@@ -10,7 +10,7 @@ import { cameraDistance, displayView, framing, orientation, START_VIEW, toView }
 import type { View } from '../model/view.ts'
 import { atlas, painter, projection } from './draw.ts'
 import type { Shot } from './draw.ts'
-import { reorient } from './reorient.ts'
+import { overviewScale, reorient } from './reorient.ts'
 
 export type Phase = 'turning' | 'waiting' | 'approaching' | 'playing' | 'idle'
 
@@ -63,7 +63,9 @@ export function Stage(props: StageProps) {
     let joint=0, move: Move|undefined, view: View=START_VIEW, preset: View=START_VIEW
     let near=close, zoom=1, shot: Shot
     let distance=0, initial:ReturnType<typeof framing>
+    let framedView:View, full:ReturnType<typeof framing>
     let step: number|undefined, turn: ReturnType<typeof reorient>
+    let aligned=false
     let phase:Phase='idle', elapsed=0, last=0, duration=0, amount=0
     let waitForRelease=false, contextLost=false
     let w=0,h=0
@@ -73,18 +75,25 @@ export function Stage(props: StageProps) {
     const redraw=()=>{
       if (disposed || !parts.length || !w || !h) return
       const pivot=joint?hinge(parts,joint).pivot:null
-      if (near && pivot) {
+      const turning=phase==='turning'
+      const stop=turning && latest.current.pauseAfterTurn
+      if (near && pivot && !stop) {
         shot={view,origin:pivot,distance,scale:Math.min(w/9,h/5.2,112)*zoom,width:w,height:h}
       } else {
         // Orbit at the original magnification. Pull back only to avoid
         // clipping, never zoom in just because the ruler points at us.
-        const full=view===preset ? initial : framing(sample,view,distance)
-        const scale=Math.max(.1,Math.min((w-56)/Math.max(full.width,initial.width),
-          (h-46)/Math.max(full.height,initial.height)))
-        shot={view,origin:full.center,distance,scale:scale*zoom,width:w,height:h}
+        if (view!==framedView) {
+          full=view===preset ? initial : framing(sample,view,distance)
+          framedView=view
+        }
+        const width=Math.max(full.width,initial.width), height=Math.max(full.height,initial.height)
+        const scale=aligned || stop ? overviewScale(w,h,width,height)
+          : Math.max(.1,Math.min((w-56)/width,(h-46)/height))
+        // Keep the chosen seam visible when zooming into a long ruler.
+        const origin=aligned && pivot && zoom>1 ? full.center.clone().lerp(pivot,1-1/(zoom*zoom)) : full.center
+        shot={view,origin,distance,scale:scale*zoom,width:w,height:h}
       }
-      if (turn) shot=turn.frame(elapsed,shot,zoom)
-      const turning=phase==='turning'
+      if (turn && phase!=='waiting') shot=turn.frame(elapsed,shot,zoom,stop)
       shown=move ? rotated(parts,move,amount) : joining ? assemble(parts,joining,amount) : parts
       paint.draw(shown,shot,turning ? 0 : joint)
       // The overlay stays empty until the new seam comes into view.
@@ -123,11 +132,19 @@ export function Stage(props: StageProps) {
       ctx.beginPath();ctx.arc(middle.x,middle.y,clamp(scale*.075,4,7),0,Math.PI*2)
       ctx.fillStyle='#fff';ctx.fill()
       ctx.lineWidth=2;ctx.strokeStyle='#075f54';ctx.stroke()
-      if (turn || !latest.current.editor && (!move || !near && scale < 24)) return
+      const small=!near && !aligned && scale<24
+      if (turn || !latest.current.editor && (!move || small)) return
       // A short leader from the fixed side to the hold label.
       const tag=project(gripPoint(parts,joint))
       const labelX=clamp(tag.x-26,36,w-36)
-      const labelY=clamp(tag.y+(latest.current.editor || tag.y<middle.y?-1:1)*Math.max(43,scale*.85),18,h-18)
+      const offset=(latest.current.editor || tag.y<middle.y?-1:1)*Math.max(43,scale*.85)
+      let labelY=clamp(tag.y+offset,18,h-18)
+      if (aligned && !near) {
+        // Only use the stationary side, so the label never chases the fold.
+        const overlaps=(y:number)=>hits.some((p,i)=>i<joint && Math.abs(p.x-labelX)<29+scale*.6 && Math.abs(p.y-y)<15+scale*.6)
+        const other=clamp(tag.y-offset,18,h-18)
+        if (overlaps(labelY) && !overlaps(other)) labelY=other
+      }
       ctx.beginPath();ctx.moveTo(tag.x,tag.y);ctx.lineTo(labelX,labelY)
       outline('#244b48',2)
       ctx.fillStyle='#244b48'
@@ -135,7 +152,7 @@ export function Stage(props: StageProps) {
       ctx.beginPath();ctx.roundRect(labelX-29,labelY-15,58,30,15);ctx.fill()
       ctx.fillStyle='#fff';ctx.font='bold 15px system-ui';ctx.textAlign='center';ctx.textBaseline='middle'
       ctx.fillText('握住',labelX,labelY+1)
-      if (!move || !near && scale < 24) return
+      if (!move || small) return
       // Arc in the joint's own plane. Its direction stays physical as the camera moves.
       const ray = parts[joint].leave.clone()
       const center = pivot.clone().addScaledVector(axis,1)
@@ -187,13 +204,16 @@ export function Stage(props: StageProps) {
         if (p.loop && (move || joining)) timer=window.setTimeout(play,1400/(p.speed??1))
         return
       }
-      if (phase==='waiting') setPhase('approaching')
+      if (phase==='waiting') {play();return}
       last=performance.now()
       raf=requestAnimationFrame(tick)
     }
     function waitAtAngle(){
       cancel()
       elapsed=turn!.aligned
+      aligned=true
+      near=false
+      setClose(false)
       setPhase('waiting')
       redraw()
     }
@@ -234,6 +254,7 @@ export function Stage(props: StageProps) {
     }
     function home(){
       view=preset;zoom=1
+      if (aligned) {near=false;setClose(false)}
       setAdjusted(false)
       latest.current.onView?.(view)
       if (phase==='turning') {
@@ -244,6 +265,13 @@ export function Stage(props: StageProps) {
     function load(){
       const p=latest.current
       const changing=step!==undefined && p.step!==undefined && p.step!==step
+      // Replay the fold from the chosen angle. Replaying the turn itself
+      // or moving to another step starts a new camera path below.
+      if (aligned && !turn && !changing) {
+        p.onView?.(view)
+        play()
+        return
+      }
       const sequential=p.step!==undefined && step===p.step-1
       const wasSetup=!move && !joining
       const repeat=!changing && (phase==='turning' || phase==='waiting') ? turn : undefined
@@ -260,15 +288,20 @@ export function Stage(props: StageProps) {
       if (!holdView) {view=preset;zoom=1;setAdjusted(false)}
       if (move && !p.editor) p.onView?.(view)
       if (!joint) near=false
-      else if (move && !p.editor && wasSetup) near=true
+      else if (move && !p.editor && (wasSetup || aligned)) near=true
+      aligned=false
       setClose(near)
       sample=parts.flatMap(vertices)
       distance=cameraDistance(sample)
       turn=changing && shot && move && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
         ? reorient(shot,preset,sample.slice(),sequential,distance) : repeat
-      if (move) for (const t of [.25,.5,.75,1]) sample.push(...rotated(parts,move,t).flatMap(vertices))
+      if (move) {
+        const frames=turn && Math.abs(move[1])===2 ? 8 : 4
+        for (let i=1;i<=frames;i++) sample.push(...rotated(parts,move,i/frames).flatMap(vertices))
+      }
       if (joining) sample.push(...assemble(parts,joining,0).flatMap(vertices))
-      initial=framing(sample,preset,distance)
+      framedView=preset
+      full=initial=framing(sample,preset,distance)
       if (turn) {
         elapsed=amount=0
         setPhase('turning')
@@ -286,7 +319,11 @@ export function Stage(props: StageProps) {
       clearTimeout(timer)
       if (latest.current.loop && (move || joining)) play()
     }
-    control.current={load,loop:changeLoop,sync,home,zoom(n){near=n;zoom=1;redraw()}}
+    control.current={load,loop:changeLoop,sync,home,zoom(n){
+      near=n;zoom=1
+      if (phase==='waiting') setAdjusted(true)
+      redraw()
+    }}
     const positions = (e:PointerEvent)=>{
       const rect=root.getBoundingClientRect()
       return new V(e.clientX-rect.left,e.clientY-rect.top,0)
@@ -329,7 +366,7 @@ export function Stage(props: StageProps) {
         zoom=clamp(zoom*now.distanceTo(other)/Math.max(1,prev.distanceTo(other)),.5,4)
       }
       fingers.set(e.pointerId,now)
-      if (drag>4 && (latest.current.pair || !joint)) setAdjusted(true)
+      if (drag>4 && (phase==='waiting' || latest.current.pair || !joint)) setAdjusted(true)
       redraw()
     }
     function up(e: PointerEvent) {
@@ -346,7 +383,7 @@ export function Stage(props: StageProps) {
       e.preventDefault()
       interrupt()
       zoom=clamp(zoom*Math.exp(-e.deltaY*.002),.5,4)
-      if (latest.current.pair || !joint) setAdjusted(true)
+      if (phase==='waiting' || latest.current.pair || !joint) setAdjusted(true)
       redraw()
     }
     function visibility(){
@@ -400,7 +437,7 @@ export function Stage(props: StageProps) {
   useLayoutEffect(()=>control.current?.loop(),[props.loop])
   useLayoutEffect(()=>control.current?.sync(),[props.paused,props.speed])
   const canZoom=!!props.move || !!props.selected
-  return <div class="stage" ref={host} data-adjusted={adjusted || undefined}>
+  return <div class="stage" ref={host} data-adjusted={adjusted || undefined} data-wide={!!props.move && !close || undefined}>
     <canvas ref={model} aria-hidden="true" />
     <canvas ref={overlay} role="img" aria-label={props.label+'，拖动旋转，双指缩放'} />
     <div class="view-tools">

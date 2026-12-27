@@ -5,6 +5,15 @@ import type { Shot } from './draw.ts'
 
 const ease = (t:number) => t*t*(3-2*t)
 
+// Fit the complete fold. Tall shapes can use the space between the corner
+// controls instead of losing the full height of the toolbar on both sides.
+export function overviewScale(w:number,h:number,width:number,height:number) {
+  const margin=Math.min(66,h*.24)
+  return Math.max(.1,
+    Math.min((w-56)/width,(h-2*margin)/height),
+    Math.min((w-440)/width,(h-40)/height))
+}
+
 // Blend the two screen projections at a fixed angle. Interpolating the
 // world-space centres directly would swing a distant joint off the screen.
 function zoom(a:Shot, b:Shot, t:number):Shot {
@@ -13,8 +22,8 @@ function zoom(a:Shot, b:Shot, t:number):Shot {
   return {...b, scale, distance, origin:a.origin.clone().lerp(b.origin,t*b.scale/scale)}
 }
 
-// The ruler stays rigid throughout this sequence. Only once both the
-// turn and the approach have finished may the lesson advance the hinge.
+// The ruler stays rigid throughout the turn. Continuous playback also
+// approaches the seam. A paused lesson can keep the aligned shot instead.
 export function reorient(from:Shot, target:View, points:Vector3[], continuous:boolean, distance=cameraDistance(points)) {
   const start=orientation(from.view), end=orientation(target)
   const angle=start.angleTo(end)
@@ -56,18 +65,20 @@ export function reorient(from:Shot, target:View, points:Vector3[], continuous:bo
   const approach=aligned+180
   const duration=approach+420
 
-  function frame(ms:number, dest:Shot, magnification=1):Shot {
-    if (ms>=duration) return dest
+  function frame(ms:number, dest:Shot, magnification=1, stop=false):Shot {
+    if (ms>=duration || stop && ms>=aligned) return dest
     const t=Math.max(0,Math.min(1,(ms-pullBack)/turn))
-    // Once aligned the child can inspect the whole ruler before zooming in.
     const view=t===0 ? from.view : t===1 ? dest.view : path.at(ease(t))
     const b=view===target ? alignedBounds : framing(points,view,distance)
     // A vertical sweep can make a horizontal ruler tiny in landscape.
     // Ease back to a readable whole-ruler view as the rotation slows.
     const wide=fit(dest), final=fit(dest,alignedBounds.width,alignedBounds.height)
-    const scale=wide+(final-wide)*ease(Math.max(0,(t-.7)/.3))
+    const settle=ease(Math.max(0,(t-.7)/.3))
+    const scale=stop ? wide : wide+(final-wide)*settle
     const full={...dest,view,distance,origin:b.center,scale:Math.min(scale,fit(dest,b.width,b.height))*magnification}
     if (ms<pullBack) return zoom(from,full,ease(ms/pullBack))
+    // Leave room for the moving tail before stopping, never after Continue.
+    if (stop && settle>0) return zoom(full,{...dest,view},settle)
     if (ms>approach) return zoom(full,dest,ease((ms-approach)/(duration-approach)))
     return full
   }

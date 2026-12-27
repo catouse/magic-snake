@@ -221,7 +221,7 @@ export function Lesson({ model, progress, change, finish, back }: LessonProps) {
         <h2>{short?'放好长尺，换 24 段短尺':pair?'先把 36 段长尺摆直':'先把魔尺摆直'}</h2>
         <p>三角面朝上，深蓝头放左边</p>
       </div>}
-      <div class={cue?'start-stage orienting':'start-stage'}>
+      <div class={cue?'start-stage orienting '+phase:'start-stage'}>
         <Stage key={joining?'join':size} step={step} pose={move?before.pose:pose} pair={joining} joining={!!joining}
           view={joining && (joining.joinView??model.view)} move={move} previous={anchor} replay={replay} loop={loop}
           {...playback} paused={paused || steps || compare || counting || settings}
@@ -229,6 +229,7 @@ export function Lesson({ model, progress, change, finish, back }: LessonProps) {
           onView={v=>axis && setReverse(axis.dot(basis(v).normal)<0)}
           label={ready?'魔尺摆直':model.name+'第 '+step+' 步'}/>
         {ready && <div class="ends"><PieceName i={0}/><PieceName i={size-1}/></div>}
+        {phase==='waiting' && <span class="spin-tip">拖动旋转，双指缩放</span>}
         {ready && short && <button class="peek" onClick={()=>setCompare(true)}>
           <CanvasArt pose={before.pose} view={before.view!}/>对照长尺
         </button>}

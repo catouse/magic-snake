@@ -84,29 +84,43 @@ try {
       const next=move ? turnView(geometry(sequence[i-1].pose),move) : START_VIEW
       const changed=!!move && orientation(view).angleTo(orientation(next))>.01
       assert.equal(await page.getByText('先转整把魔尺',{exact:true}).isVisible(),changed,m.name+' '+i)
+      let seam:number[]|undefined
       if (changed) {
         rotations++
         await page.clock.fastForward(3200)
         const resume=page.locator('.playbar .primary')
         assert.equal(await resume.textContent(),'继续',m.name+' '+i)
+        // At the stop the overlay contains only the highlighted seam. It
+        // must still be at this spot after folding, not necessarily centred.
+        seam=await page.locator('.stage canvas[role=img]').evaluate((c:HTMLCanvasElement)=>{
+          const data=c.getContext('2d')!.getImageData(0,0,c.width,c.height).data
+          let left=c.width,top=c.height,right=0,bottom=0
+          for(let i=3;i<data.length;i+=4) if(data[i]) {
+            const x=(i>>2)%c.width, y=Math.floor((i>>2)/c.width)
+            left=Math.min(left,x);right=Math.max(right,x)
+            top=Math.min(top,y);bottom=Math.max(bottom,y)
+          }
+          if(left>right) throw Error('no alignment marker')
+          return [(left+right)/2,(top+bottom)/2]
+        })
         await resume.dispatchEvent('click')
-        await page.clock.fastForward(650)
       }
       view=next
       await page.clock.fastForward(460)
       await page.clock.fastForward(m.pair && i===count ? 3000 : 2260)
-      const result=await page.evaluate(()=>{
+      const result=await page.evaluate(seam=>{
         const label=document.querySelector('.step-button')?.textContent
         const c=document.querySelector<HTMLCanvasElement>('.stage canvas[role=img]')!
         const ctx=c.getContext('2d')!
-        const middle=ctx.getImageData(c.width/2-5,c.height/2-5,10,10)
+        const [x,y]=seam??[c.width/2,c.height/2]
+        const middle=ctx.getImageData(x-5,y-5,10,10)
         const action=document.querySelector<HTMLButtonElement>('.playbar .primary')!
         const rect=action.getBoundingClientRect()
         const visible=rect.right<=innerWidth+1 && rect.bottom<=innerHeight+1 && rect.height>=40
         const pieces=document.querySelectorAll('.locator path').length
         const settled=!document.querySelector('.orienting') && !document.querySelector('.playbar')!.textContent?.includes('暂停')
         return {label,visible,settled,marked:middle.data.some(x=>x>0),pieces:pieces?pieces-3:0,text:action.textContent}
-      })
+      },seam)
       const swap=!!m.pair && i===m.moves.length+1, join=!!m.pair && i===count
       const pieces=join||swap ? 0 : i>m.moves.length ? 24 : 36
       const text=i===count?'我拼好啦':swap?'摆好啦':!m.pair?'下一步':i===m.moves.length?'换短尺':i===count-1?'合起来':'下一步'
