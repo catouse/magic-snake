@@ -1,0 +1,75 @@
+:root[data-theme=dark]{
+  --ink:#ecf7f6;--muted:#b1c7d0;--green:#6ee6bf;--on-green:#07342c;--green-dark:#b6f9e4;
+  --mint:#1a443f;--paper:#1a2a38;--line:#10202d;--pointer:#ecfff9;
+  --control:#283e4e;--edge:#3c5564;
+  --glass:inset 0 1px 1px #e4fff729,inset 0 0 0 1px #c4e9ff0e,0 4px 9px #020d1726;
+  --wash:radial-gradient(ellipse 70% 86% at 5% 0%,#12383c,transparent 84%),
+    radial-gradient(ellipse 55% 74% at 98% 98%,#113336,transparent 86%),
+    radial-gradient(ellipse 67% 85% at 70% 36%,#1c273c,transparent),#101b28;
+}
+[data-theme=dark] :focus-visible{outline-color:var(--green)}
+[data-theme=dark] .warning{background:#48351c;color:#ffe1a6}
+[data-theme=dark] .primary{
+  color:var(--on-green);text-shadow:none;
+  background:linear-gradient(175deg,#84f4d4,#4bdcb1 54%,#35c9a1);
+  box-shadow:inset 0 2px 3px #edffff7a,inset 0 -3px 4px #09665730,0 6px 15px #020e1c40;
+}
+[data-theme=dark] .secondary:not([aria-pressed=true]){
+  color:var(--green-dark);background:linear-gradient(170deg,#24534f,#1d4142);
+  box-shadow:inset 0 2px 2px #c3fff323,inset 0 0 0 1px #7ae7ca36,0 5px 12px #010e1738;
+}
+[data-theme=dark] .circle:not(.settings-button){background:var(--mint);color:var(--green-dark)}
+[data-theme=dark] .tool:not([aria-pressed=true]),[data-theme=dark] .step-button,
+[data-theme=dark] .peek,[data-theme=dark] .prompt .target{background:#253b4beb;color:var(--ink)}
+[data-theme=dark] nav [aria-current=page]{background:#225650;color:#cdffef}
+[data-theme=dark] .pair-tag,[data-theme=dark] .guide,[data-theme=dark] .change-seam[aria-expanded=true]{
+  background:var(--mint);color:var(--green-dark)
+}
+[data-theme=dark] .art{filter:drop-shadow(1px 6px 5px #0005)}
+[data-theme=dark] .hero-toy .art{filter:drop-shadow(2px 9px 9px #020c164d)}
+[data-theme=dark] .hero-toy .cast{opacity:.29}
+[data-theme=dark] .stage canvas:first-child{filter:drop-shadow(2px 5px 4px #0004) drop-shadow(6px 14px 10px #020c1629)}
+
+/* Keep the card tints subtle enough for the transparent toys and their labels. */
+[data-theme=dark] .tile,[data-theme=dark] .double{
+  background:var(--paper);
+  background:linear-gradient(165deg,color-mix(in srgb,var(--tone) 12%,#102632),color-mix(in srgb,var(--tone) 5%,#10212f))
+}
+[data-theme=dark] .filters button:not([aria-pressed=true]){
+  background:var(--paper);color:var(--muted);border-color:var(--edge)
+}
+[data-theme=dark] .filters button[aria-pressed=true] .stars{color:var(--on-green)}
+[data-theme=dark] .stars{color:#ffbf48}
+[data-theme=dark] .missing,[data-theme=dark] .awards button{background:var(--paper);border-color:var(--edge)}
+[data-theme=dark] .awards button[aria-pressed=true]{background:var(--mint);border-color:var(--green)}
+[data-theme=dark] .awards button.lit svg{color:#ffbc43;fill:#6b4b1b}
+[data-theme=dark] .new-work{background:#153934;border-color:#509e89}
+[data-theme=dark] .new-work svg{background:#24564b}
+[data-theme=dark] :is(.number,.extra-label,.score,.mode-label,.awards button span,.sheet p,.sheet details,
+  .clue figcaption,.spin-tip,.scrub,.notice){color:var(--muted)}
+[data-theme=dark] .number{opacity:1}
+[data-theme=dark] dialog::backdrop{background:#020c18a8}
+[data-theme=dark] .sheet .feedback{color:var(--green)}
+[data-theme=dark] .art.reference{mix-blend-mode:normal;filter:none}
+[data-theme=dark] .step-list button:not([aria-current=step]){background:var(--control)}
+[data-theme=dark] .save input{background:var(--line);border-color:#688691}
+[data-theme=dark] .turn-stop input:not(:checked){background:#5d737f}
+[data-theme=dark] .turn-stop input:checked:before{background:var(--on-green)}
+
+/* Teal controls stay distinct from the six toy colours. */
+[data-theme=dark] .timeline span{background:var(--edge)}
+[data-theme=dark] .timeline .done{background:var(--green)}
+[data-theme=dark] .scrub input{--track:linear-gradient(to right,var(--green) var(--played,0%),var(--edge) var(--played,0%))}
+[data-theme=dark] .color-name span{box-shadow:inset 0 0 0 1px #fff5}
+[data-theme=dark] .action-copy .divider{background:var(--edge)}
+[data-theme=dark] .screen-play .try-again,[data-theme=dark] .notice.problem{color:#ffb276}
+[data-theme=dark] .turn-arcs button{
+  color:#073d35;border-color:#d6fff2;background:linear-gradient(#a1f4db,#62ddb8);
+  box-shadow:0 4px 8px #020c1659,0 0 0 2px #0a393a88,inset 0 2px 4px #fff6
+}
+[data-theme=dark] .turn-arcs button:not(:disabled):active{background:#4ad6a9}
+@media(hover:hover){
+  [data-theme=dark] nav button:hover,[data-theme=dark] .circle:hover,
+  [data-theme=dark] .tool:not([aria-pressed=true]):hover{background-color:#2b5657}
+  [data-theme=dark] .turn-arcs button:not(:disabled):hover{box-shadow:0 0 0 4px #60eac266,0 5px 14px #0004}
+}

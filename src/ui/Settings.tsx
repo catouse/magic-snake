@@ -1,8 +1,46 @@
 import { useRef, useState } from 'preact/hooks'
-import { Download, HardDrive, Upload, WifiOff } from 'lucide-preact'
+import { Download, HardDrive, Monitor, Moon, Sun, Upload, WifiOff } from 'lucide-preact'
 import { backup, restore } from '../storage.ts'
 import type { Library } from '../storage.ts'
 import { Dialog } from './Common.tsx'
+
+const appearances=[['system','跟随系统',Monitor],['light','浅色',Sun],['dark','深色',Moon]] as const
+type Appearance=typeof appearances[number][0]
+
+// Update only the document colours. An ongoing turn must not be interrupted.
+function applyAppearance(){
+  const root=document.documentElement
+  root.dataset.theme=root.dataset.appearance || (matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')
+  document.querySelector<HTMLMetaElement>('meta[name=theme-color]')!.content=getComputedStyle(root).backgroundColor
+}
+
+export function watchAppearance(){
+  const system=matchMedia('(prefers-color-scheme: dark)')
+  applyAppearance()
+  system.addEventListener('change',applyAppearance)
+  return ()=>system.removeEventListener('change',applyAppearance)
+}
+
+function AppearancePicker(){
+  const {dataset}=document.documentElement
+  const [selected,setSelected]=useState(dataset.appearance || 'system')
+  function choose(mode:Appearance){
+    if(mode==='system')delete dataset.appearance
+    else dataset.appearance=mode
+    applyAppearance()
+    setSelected(mode)
+    try { localStorage.setItem('magic-snake-36:theme',mode) } catch { /* Keep this session usable. */ }
+  }
+  return <fieldset class="appearance">
+    <legend>外观</legend>
+    <div>
+      {appearances.map(([mode,label,Icon])=><label key={mode}>
+        <input type="radio" name="appearance" value={mode} checked={selected===mode} onChange={()=>choose(mode)}/>
+        <Icon size={19}/>{label}
+      </label>)}
+    </div>
+  </fieldset>
+}
 
 function download(library: Library) {
   const url=URL.createObjectURL(new Blob([backup(library)],{type:'application/json'}))
@@ -46,6 +84,7 @@ export function Settings({ library, close, replace, status }: {
   return <Dialog label="本机与备份" className="settings" onClose={()=>!busy&&close()}>
     {!preview ? <>
       <h2>本机与备份</h2>
+      <AppearancePicker/>
       <h3><HardDrive/>本机记录</h3>
       <p>{counts(library)}</p>
       <div class="pair">

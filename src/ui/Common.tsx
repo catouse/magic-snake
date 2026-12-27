@@ -110,6 +110,6 @@ export function Locator({ joint, pick, previous, count=COUNT }: { joint: number,
     {previous && previous!==joint && <circle cx={(previous+1)*20} cy="35" r="6.5" fill="#244b48" stroke="white" stroke-width="3"/>}
     <path d={'M'+(pos-10)+' '+(joint%2?25:45)+'l20 '+(joint%2?20:-20)} stroke="#fff" stroke-width="7" stroke-linecap="round"/>
     <path d={'M'+(pos-10)+' '+(joint%2?25:45)+'l20 '+(joint%2?20:-20)} stroke="#113e38" stroke-width="4.5" stroke-linecap="round"/>
-    <path d={'M'+(pos-9)+' 3h18l-9 14z'} fill="#113e38" stroke="#113e38" stroke-linejoin="round" stroke-width="3"/>
+    <path d={'M'+(pos-9)+' 3h18l-9 14z'} fill="var(--pointer,#113e38)" stroke="var(--pointer,#113e38)" stroke-linejoin="round" stroke-width="3"/>
   </svg>
 }

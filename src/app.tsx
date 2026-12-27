@@ -12,10 +12,11 @@ import { Lesson } from './ui/Lesson.tsx'
 import { ScreenPlay } from './ui/ScreenPlay.tsx'
 import { Home } from './ui/Home.tsx'
 import { Editor, Studio } from './ui/Studio.tsx'
-import { Settings } from './ui/Settings.tsx'
+import { Settings, watchAppearance } from './ui/Settings.tsx'
 import './style.css'
 import './home.css'
 import './screen.css'
+import './dark.css'
 
 const tabs = [['gallery','图鉴',BookOpen],['quest','闯关',Trophy],['studio','创作',Blocks]] as const
 type Page = typeof tabs[number][0] | 'archive' | 'home'
@@ -60,6 +61,7 @@ function App() {
       setWarning('无法读取本机记录。当前进度只在本次打开时保留。')
     })
     prepareOffline(setOffline)
+    return watchAppearance()
   },[])
   function update(l:Library) {
     setLibrary(l)

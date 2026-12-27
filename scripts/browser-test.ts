@@ -45,6 +45,42 @@ async function install(p:Page,url:string) {
     return home?.redirected
   }),false,'offline navigation needs a direct, non-redirected home response')
 }
+
+async function checkAppearance(page:Page,name:string){
+  const option=(name:string)=>page.getByRole('radio',{name,exact:true})
+  async function verify(scheme:'light'|'dark'){
+    await page.waitForFunction(value=>{
+      const style=getComputedStyle(document.documentElement)
+      return style.colorScheme===value &&
+        document.querySelector<HTMLMetaElement>('meta[name=theme-color]')?.content===style.backgroundColor
+    },scheme)
+  }
+  await tap(page,'本机与备份')
+  assert.ok(await option('跟随系统').isChecked())
+  await page.emulateMedia({colorScheme:'dark'})
+  await verify('dark')
+  await option('浅色').tap()
+  await verify('light')
+  await page.emulateMedia({colorScheme:'light'})
+  await option('深色').tap()
+  await verify('dark')
+  await picture(page,name+'-dark-settings')
+  await tap(page,'关闭')
+  await page.reload()
+  await visible(page,'换个造型')
+  await verify('dark')
+  await page.setViewportSize(landscape)
+  await waitForImages(page)
+  await picture(page,name+'-dark-home')
+  await tap(page,'本机与备份')
+  assert.ok(await option('深色').isChecked())
+  await option('跟随系统').tap()
+  await verify('light')
+  await tap(page,'关闭')
+  await page.setViewportSize(portrait)
+  console.log(name,'live appearance, manual override and offline restart passed')
+}
+
 async function renderer(p:Page) {
   return p.locator('.stage canvas').first().evaluate((c:HTMLCanvasElement)=>{
     return c.getContext('webgl2')?'WebGL2':'Canvas2D'
@@ -673,6 +709,7 @@ async function run(engine:typeof chromium) {
     await page.goto(s.url)
     await visible(page,'换个造型')
     const opening=await page.evaluate(()=>Math.round(performance.now()))
+    await checkAppearance(page,name)
     await tap(page,'全部造型')
     await tap(page,'按卡号找')
     await visible(page,'缺失')

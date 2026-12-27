@@ -3,7 +3,23 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#fff9f1">
+  <script>
+    // Match the first paint to the saved appearance, even before the app loads.
+    {
+      const root = document.documentElement
+      try {
+        const mode = localStorage.getItem('magic-snake-36:theme')
+        if (mode === 'light' || mode === 'dark') root.dataset.appearance = mode
+      } catch {}
+      root.dataset.theme = root.dataset.appearance || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+    }
+  </script>
+  <style>
+    :root { color-scheme: light; background: #fff9f1 }
+    :root[data-theme=dark] { color-scheme: dark; background: #101b28 }
+  </style>
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="百变魔尺">
   <link rel="icon" href="./mark.svg" type="image/svg+xml">
