@@ -1,15 +1,16 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Expand, Focus, Rotate3D, ZoomIn } from 'lucide-preact'
 import { Quaternion, Vector3 as V } from 'three'
-import { hinge, QUARTER, rotated, vertices } from '../model/snake.ts'
+import { hinge, rotated, vertices } from '../model/snake.ts'
 import { assemble, shape } from '../model/pair.ts'
 import type { Pair } from '../model/pair.ts'
 import type { Move, Piece, Pose } from '../model/snake.ts'
 import { gripPoint, turnView } from '../model/guide.ts'
 import { cameraDistance, displayView, framing, orientation, START_VIEW, toView } from '../model/view.ts'
 import type { View } from '../model/view.ts'
-import { atlas, painter, projection, seamOutline } from './draw.ts'
+import { atlas, painter, projection, seamOutline, turnArrow } from './draw.ts'
 import type { Shot } from './draw.ts'
+import { surfaces } from './surface.ts'
 import { overviewScale, reorient } from './reorient.ts'
 
 export type Phase = 'turning' | 'waiting' | 'approaching' | 'playing' | 'idle'
@@ -135,29 +136,36 @@ export function Stage(props: StageProps) {
           ctx.lineWidth=3;ctx.strokeStyle='#fff';ctx.stroke()
         }
       }
-      const {axis}=hinge(parts,joint)
-      const {corners,visible}=seamOutline(shown,joint,camera,drawn)
+      const list=drawn??surfaces(shown,camera.normal,joint,camera.eye)
       const outline = (stroke:string,line:number) => {
         ctx.lineJoin='round'
         ctx.lineCap='round'
         ctx.lineWidth=line+4;ctx.strokeStyle='#fff';ctx.stroke()
         ctx.lineWidth=line;ctx.strokeStyle=stroke;ctx.stroke()
       }
-      // Lay a faint dashed guide behind the exposed sections of the rim.
-      const line=clamp(scale*.055,2.5,5)
-      ctx.save()
-      ctx.globalAlpha=scale<28 ? .5 : .74
-      if (scale>=28) ctx.setLineDash([line*1.25,line*2.1])
-      ctx.beginPath()
-      corners.forEach((v,i)=>i===0?ctx.moveTo(v.x,v.y):ctx.lineTo(v.x,v.y))
-      ctx.closePath()
-      outline('#075f54',line*.63)
-      ctx.restore()
-      ctx.beginPath()
-      for (const [a,b] of visible) {
-        ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y)
+      const guide=(points:V[], visible:[V,V][], ink:string, line:number, kind:'rim'|'arc'|'head')=>{
+        // Keep a covered arrowhead intact so the turn direction stays legible.
+        ctx.save()
+        ctx.globalAlpha=kind==='head' ? .62 : scale<28 ? .5 : .74
+        if (scale>=28 && kind!=='head') ctx.setLineDash([line*1.25,line*2.1])
+        ctx.beginPath()
+        // Start a dash at the tip so a gap cannot detach the arrowhead.
+        const path=kind==='arc' ? points.slice().reverse() : points
+        path.forEach((v,i)=>i===0?ctx.moveTo(v.x,v.y):ctx.lineTo(v.x,v.y))
+        if (kind==='rim') ctx.closePath()
+        outline(ink,line*(kind==='head' ? .8 : .63))
+        ctx.restore()
+        ctx.beginPath()
+        let last:V|undefined
+        for (const [a,b] of visible) {
+          if (a!==last) ctx.moveTo(a.x,a.y)
+          ctx.lineTo(b.x,b.y)
+          last=b
+        }
+        outline(ink,line)
       }
-      outline('#075f54',line)
+      const {corners,visible}=seamOutline(shown,joint,camera,list)
+      guide(corners,visible,'#075f54',clamp(scale*.055,2.5,5),'rim')
       ctx.beginPath();ctx.arc(middle.x,middle.y,clamp(scale*.075,4,7),0,Math.PI*2)
       ctx.fillStyle='#fff';ctx.fill()
       ctx.lineWidth=2;ctx.strokeStyle='#075f54';ctx.stroke()
@@ -186,31 +194,10 @@ export function Stage(props: StageProps) {
       ctx.fillStyle='#fff';ctx.font='bold 15px system-ui';ctx.textAlign='center';ctx.textBaseline='middle'
       ctx.fillText('握住',labelX,labelY+1)
       if (!move || small) return
-      // Arc in the joint's own plane. Its direction stays physical as the camera moves.
-      const ray = parts[joint].leave.clone()
-      const center = pivot.clone().addScaledVector(axis,1)
-      const point=(t:number)=>project(center.clone().addScaledVector(
-        ray.clone().applyAxisAngle(axis,move![1]*QUARTER*t),1.18))
-      const end=amount*.4+.6
-      const start=end-.9/Math.abs(move[1])
-      ctx.beginPath()
-      let a=point(start)
-      ctx.moveTo(a.x,a.y)
-      for(let k=1;k<=36;k++){
-        a=point(start+(end-start)*k/36)
-        ctx.lineTo(a.x,a.y)
-      }
-      const ink='#08796a'
       const size=clamp(scale*.18,10,17)
-      outline(ink,size*.36)
-      const last=point(end-.045)
-      const theta=Math.atan2(a.y-last.y,a.x-last.x)
-      ctx.beginPath()
-      for(const s of [-1,1]){
-        ctx.moveTo(a.x,a.y)
-        ctx.lineTo(a.x-size*Math.cos(theta+s*.64),a.y-size*Math.sin(theta+s*.64))
-      }
-      outline(ink,size*.36)
+      const {arc,head}=turnArrow(parts,move,amount,size,camera,list)
+      guide(arc.points,arc.visible,'#08796a',size*.36,'arc')
+      guide(head.points,head.visible,'#08796a',size*.36,'head')
     }
     const resize=()=>{
       w=root.clientWidth;h=root.clientHeight

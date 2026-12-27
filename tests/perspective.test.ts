@@ -2,10 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { PerspectiveCamera, Quaternion, Vector3 as V } from 'three'
 import { playable } from '../src/data/catalog.ts'
+import { turnView } from '../src/model/guide.ts'
 import { shape } from '../src/model/pair.ts'
 import { frames, geometry, hinge, rotated, straight, vertices } from '../src/model/snake.ts'
 import { cameraDistance, displayView, framing, orientation, START_VIEW, toView } from '../src/model/view.ts'
-import { projection, seamOutline } from '../src/view/draw.ts'
+import { projection, seamOutline, turnArrow } from '../src/view/draw.ts'
+import { surfaces } from '../src/view/surface.ts'
 import { setCamera } from '../src/view/webgl.ts'
 
 test('whichever end turns towards the child gets larger, with equal ends when flat',()=>{
@@ -115,4 +117,42 @@ test('a side view through the open joint shows the rim on either side of the axl
   assert.equal(back.length,2)
   assert.ok(back[0][0].equals(c) && back[1][1].equals(d))
   assert.ok(back[1][0].x<300 && back[0][1].x>300)
+})
+
+test('both half-turns hide the tail, then the middle, then the arrowhead as the piece turns',()=>{
+  const parts=geometry(straight()), origin=hinge(parts,5).pivot
+  const distance=cameraDistance(parts.flatMap(vertices))
+  for (const turns of [-2,2] as const) {
+    const move=[5,turns] as const
+    const camera=projection({view:turnView(parts,move),origin,width:1093,height:433,scale:83,distance,pan:{x:-32,y:18}})
+    const at=(t:number)=>turnArrow(parts,move,t,15,camera,surfaces(rotated(parts,move,t),camera.normal,5,camera.eye))
+    const start=at(0), mid=at(.5).arc, partial=at(.7).head, end=at(1)
+    assert.ok(!start.arc.visible[0][0].equals(start.arc.points[0]))
+    assert.equal(start.head.visible.length,2)
+    assert.ok(mid.visible[0][0].equals(mid.points[0]) && mid.visible.at(-1)![1].equals(mid.points.at(-1)!))
+    assert.ok(mid.visible.some(([a],i)=>i>0 && !a.equals(mid.visible[i-1][1])))
+    assert.equal(partial.visible.length,2)
+    assert.notEqual(partial.visible[0][0].equals(partial.points[0]),partial.visible[1][1].equals(partial.points[2]))
+    assert.equal(end.head.visible.length,0)
+    assert.ok(!end.arc.visible.at(-1)![1].equals(end.arc.points.at(-1)!))
+  }
+})
+
+test('the open arc ends at a forward-facing arrowhead of constant screen size',()=>{
+  const parts=geometry(straight()), origin=hinge(parts,5).pivot
+  for (const turns of [-2,-1,1,2] as const) {
+    const move=[5,turns] as const
+    for (const scale of [24,130]) {
+      const camera=projection({view:turnView(parts,move),origin,width:740,height:440,distance:38,scale})
+      const {arc,head}=turnArrow(parts,move,.4,14,camera,[])
+      assert.equal(arc.visible.length,arc.points.length-1)
+      const [left,tip,right]=head.points
+      assert.deepEqual(tip,arc.points.at(-1))
+      const forward=tip.clone().sub(arc.points.at(-2)!)
+      for (const wing of [left,right]) {
+        assert.ok(Math.abs(wing.distanceTo(tip)-14)<1e-6)
+        assert.ok(tip.clone().sub(wing).dot(forward)>0)
+      }
+    }
+  }
 })

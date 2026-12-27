@@ -143,11 +143,11 @@ async function checkReorientation(page:Page,name:string) {
   const overlay=page.locator('.stage canvas[role=img]')
   const frame=()=>model.screenshot({scale:'css'})
   // The four projected corners encode the seam's position, angle and size.
-  // Read the path before it is stroked, independently of moving arrows.
+  // Track the complete paths independently of the visible segments on top.
   await overlay.evaluate((c:HTMLCanvasElement)=>{
     const ctx=c.getContext('2d')!
     const clear=ctx.clearRect.bind(ctx)
-    ctx.clearRect=(...args)=>{delete c.dataset.seam;clear(...args)}
+    ctx.clearRect=(...args)=>{delete c.dataset.seam;delete c.dataset.arrow;clear(...args)}
     const move=ctx.moveTo.bind(ctx),line=ctx.lineTo.bind(ctx),close=ctx.closePath.bind(ctx)
     let points:number[]=[]
     ctx.moveTo=(x,y)=>{points=[x,y];move(x,y)}
@@ -155,6 +155,11 @@ async function checkReorientation(page:Page,name:string) {
     ctx.closePath=()=>{
       if(points.length===8)c.dataset.seam=JSON.stringify(points)
       close()
+    }
+    const stroke=ctx.stroke.bind(ctx)
+    ctx.stroke=()=>{
+      if(points.length>8 && ctx.getLineDash().length)c.dataset.arrow=JSON.stringify(points)
+      stroke()
     }
   })
   const seam=()=>overlay.getAttribute('data-seam')
@@ -246,6 +251,22 @@ async function checkReorientation(page:Page,name:string) {
   await click('重播')
   assert.equal(await seam(),chosen,'replay from the chosen camera')
   await advance(3000)
+  await click('回正')
+  await click('看近点')
+  await click('重播')
+  await advance(420+1050)
+  assert.ok(await overlay.evaluate((c:HTMLCanvasElement)=>{
+    const ctx=c.getContext('2d')!, p:number[]=JSON.parse(c.dataset.arrow!)
+    const pixels=ctx.getImageData(0,0,c.width,c.height).data
+    const alpha=Array.from({length:p.length/2},(_,i)=>{
+      const x=Math.floor(p[2*i]*c.width/c.clientWidth), y=Math.floor(p[2*i+1]*c.height/c.clientHeight)
+      return pixels[(y*c.width+x)*4+3]
+    })
+    return alpha[0]>250 && alpha.at(-1)!>250 && Math.min(...alpha)<25 && alpha.some(a=>a>140 && a<245)
+      && !ctx.getLineDash().length && ctx.globalAlpha===1
+  }),'the half-folded arrow has two solid ends and translucent dashes behind the piece')
+  await picture(page,name+'-arrow')
+  await advance(2000)
   await click('回正')
   await click('下一步')
   await advance(550)

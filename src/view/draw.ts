@@ -1,6 +1,6 @@
 import { Vector3 as V } from 'three'
-import type { Piece } from '../model/snake.ts'
-import { color } from '../model/snake.ts'
+import type { Move, Piece } from '../model/snake.ts'
+import { color, hinge, QUARTER } from '../model/snake.ts'
 import { basis, faces } from '../model/view.ts'
 import type { View } from '../model/view.ts'
 import { FIXED_OPACITY, lighting } from './light.ts'
@@ -23,13 +23,14 @@ export function projection(shot: Shot) {
   const cx=width/2+(shot.pan?.x??0), cy=height/2+(shot.pan?.y??0)
   const eye=Number.isFinite(distance) ? origin.clone().addScaledVector(b.normal,distance) : undefined
   const delta=new V()
+  const pixelsPerUnit=(z:number)=>scale/(1-z/distance)
   const project = (p: V) => {
     delta.subVectors(p,origin)
     const z=delta.dot(b.normal)
-    const k=scale/(1-z/distance)
+    const k=pixelsPerUnit(z)
     return new V(cx+delta.dot(b.right)*k, cy-delta.dot(b.up)*k, z)
   }
-  return { ...b, project, eye }
+  return { ...b, project, eye, pixelsPerUnit }
 }
 
 // Clip the edge a..b to the region behind each drawn face. The face plane
@@ -62,22 +63,48 @@ function hiddenIntervals(a:V, b:V, list:Face[], normal:V, eye?:V) {
   return hidden.sort((x,y)=>x[0]-y[0])
 }
 
-// The fixed cap stays in place even when the other cap twists or slides.
-export function seamOutline(parts: Piece[], joint: number, {project,eye,normal}: ReturnType<typeof projection>,
-  list=surfaces(parts,normal,joint,eye)) {
-  const rim=faces(parts[joint-1])[4].points
+function projectPath(path:V[], {project,eye,normal}:ReturnType<typeof projection>, list:Face[], closed=false) {
+  const points=path.map(project)
   const visible: [V,V][]=[]
-  for (let i=0;i<4;i++) {
-    const a=rim[i], b=rim[(i+1)%4]
-    const at=(t:number)=>project(a.clone().lerp(b,t))
+  const count=closed ? path.length : path.length-1
+  for (let i=0;i<count;i++) {
+    const k=(i+1)%path.length, a=path[i], b=path[k]
+    const at=(t:number)=>t===0 ? points[i] : project(a.clone().lerp(b,t))
     let start=0
     for (const [lo,hi] of hiddenIntervals(a,b,list,normal,eye)) {
       if (lo-start>1e-6) visible.push([at(start),at(lo)])
       start=Math.max(start,hi)
     }
-    if (1-start>1e-6) visible.push([at(start),at(1)])
+    if (1-start>1e-6) visible.push([at(start),points[k]])
   }
-  return {corners:rim.map(project),visible}
+  return {points,visible}
+}
+
+// The fixed cap stays in place even when the other cap twists or slides.
+export function seamOutline(parts:Piece[], joint:number, camera:ReturnType<typeof projection>,
+  list=surfaces(parts,camera.normal,joint,camera.eye)) {
+  const {points,visible}=projectPath(faces(parts[joint-1])[4].points,camera,list,true)
+  return {corners:points,visible}
+}
+
+export function turnArrow(parts:Piece[], [joint,turns]:Move, amount:number, size:number,
+  camera:ReturnType<typeof projection>, list:Face[]) {
+  const {pivot,axis}=hinge(parts,joint)
+  const center=pivot.add(axis)
+  const point=(t:number)=>center.clone().addScaledVector(
+    parts[joint].leave.clone().applyAxisAngle(axis,turns*QUARTER*t),1.18)
+  const end=amount*.4+.6, start=end-.9/Math.abs(turns)
+  const path=Array.from({length:37},(_,k)=>point(start+(end-start)*k/36))
+  const arc=projectPath(path,camera,list)
+  // Keep both wings in a camera-facing plane at the tip's depth. Their size
+  // and direction on screen stay the same even when only one is covered.
+  const tip=path.at(-1)!, a=arc.points.at(-1)!, last=camera.project(point(end-.045))
+  const theta=Math.atan2(a.y-last.y,a.x-last.x)
+  const length=size/camera.pixelsPerUnit(a.z)
+  const wing=(angle:number)=>tip.clone().addScaledVector(camera.right,-length*Math.cos(angle))
+    .addScaledVector(camera.up,length*Math.sin(angle))
+  const head=projectPath([wing(theta-.64),tip,wing(theta+.64)],camera,list)
+  return {arc,head}
 }
 
 let artwork: HTMLImageElement
