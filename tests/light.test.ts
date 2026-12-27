@@ -25,6 +25,23 @@ test('only a foreground fold over a working piece becomes see-through',()=>{
   assert.ok(lighting(parts,right,up,eye).opacity.every(a=>a>.85))
 })
 
+test('viewing the active hinge through another piece does not depend on its tint or depth fade',()=>{
+  const parts=geometry(straight(5))
+  const target=parts[2]
+  for (const i of [0,4]) {
+    const blocker=parts[i]
+    blocker.enter=target.enter
+    blocker.leave=target.leave
+    blocker.center.copy(target.center).addScaledVector(eye,2)
+  }
+  const {visibility,opacity}=lighting(parts,right,up,eye,2)
+  assert.ok(visibility[0]<.3 && visibility[0]===visibility[4])
+  assert.ok(opacity[0]<opacity[4])
+  assert.equal(visibility[1],1)
+  assert.equal(visibility[2],1)
+  assert.ok(lighting(parts,right,up,eye).visibility.every(v=>v===1))
+})
+
 test('off-axis faces and transparent folds follow the line to the camera',()=>{
   const parts=geometry(straight(4))
   const blocker=parts[3], moving=parts[1]

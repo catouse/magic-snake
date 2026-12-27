@@ -83,7 +83,8 @@ npm run benchmark -- --pair
 - 双尺条目的 `pair` 保存短尺动作、两部分名称和[相对位置与合拢方向](src/model/pair.ts)。[跟练步骤](src/model/lesson.ts)在两段转动序列之间插入换尺，末尾加一次平移合拢。用 `stepCount` 计算总步数。分色图与成品图共用同一模型。
 - 从各自的深蓝端数，关节 `j` 连接第 `j`、`j+1` 段，长尺有 35 道缝，短尺有 23 道缝。固定深蓝端一侧，轴朝绿色端一侧。`+`、`-` 表示正反四分之一圈，`=`、`~` 表示正反半圈。正向遵循右手定则。半圈两种转法的终点相同，经过的空间不同。
 - [几何与运动](src/model/snake.ts)、[转动碰撞检查](src/model/collision.ts)和[示范视角](src/model/guide.ts)由内置课程和作品共用。成品、步骤选择与动画读取同一组关节状态。图鉴使用静态缩略图，进入 3D 画面后才加载 WebGL 渲染模块。
-- 修改教程后运行 `node scripts/art.ts` 更新缩略图，再运行 `npm run audit:cards`、`npm test` 和 `npm run build`。新增随卡教程前要核对可见色块和轮廓，回放全部动作，检查遮挡，保留实物试拼记录。已有编号和步骤与本机进度相关，更新时注意兼容。
+- 修改教程或[魔尺材质](src/view/acrylic.ts)后，用 `node scripts/art.ts` 从 3D 模型重新生成图鉴缩略图和低性能设备使用的贴图。首次生成前运行 `npx playwright install chromium`。日常构建直接使用已生成的图片。
+- 运行 `npm run audit:cards`、`npm test` 和 `npm run build`。新增随卡教程前要核对可见色块和轮廓，回放全部动作，检查遮挡，保留实物试拼记录。已有编号和步骤与本机进度相关，更新时注意兼容。
 
 ### 自动发布和更新
 

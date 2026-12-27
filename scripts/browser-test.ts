@@ -19,8 +19,9 @@ async function picture(p:Page,name:string) {
 }
 async function fit(p:Page) {
   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'overflow on '+p.url())
-  // The pause control disappears at the end of a fold. Inspect one frame.
-  const clipped=await p.locator('.playbar button, .lesson-head button').evaluateAll(buttons=>buttons.filter(item=>{
+  // Query and measure in one task. The pause control can disappear between
+  // Playwright resolving a locator and measuring its elements.
+  const clipped=await p.evaluate(()=>Array.from(document.querySelectorAll('.playbar button, .lesson-head button')).filter(item=>{
     const r=item.getBoundingClientRect()
     return !r.width || !r.height || r.x< -1 || r.y< -1 || r.right>innerWidth+1 || r.bottom>innerHeight+1
   }).map(item=>item.textContent))

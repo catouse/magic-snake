@@ -48,19 +48,17 @@ export function lighting(parts: Piece[], right: V, up: V, normal: V, joint = 0, 
     point, ray:eye ? eye.clone().sub(point).normalize() : normal
   })) : []
   const delta=new V()
-  const opacity = centers.map((p,i)=>{
-    const alpha = .97-.07*distance[i]
-    if (!joint) return alpha
-    if (working(i)) return .99
-    // Fade the stationary tail. When a drag brings a fold in front of the
-    // two working pieces, let the child see the seam through that fold.
+  // Keep the working seam readable through any piece dragged in front.
+  // Apply this independently of how the shell itself transmits light.
+  const visibility = centers.map((p,i)=>{
+    if (!joint || working(i)) return 1
     let overlap=0
     for (const {point,ray} of targets) {
       const dz=delta.subVectors(p,point).dot(ray)
       if (dz<=0 || delta.lengthSq()-dz*dz>1.44) continue
       overlap=Math.max(overlap,smooth(dz/.65)*cover(parts[i],point,ray))
     }
-    return (i<joint ? FIXED_OPACITY : alpha)*(1-.78*overlap)
+    return 1-.78*overlap
   })
 
   // Approximate the solid angle occupied by neighbouring pieces in the
@@ -84,6 +82,7 @@ export function lighting(parts: Piece[], right: V, up: V, normal: V, joint = 0, 
 
   // Canvas previews and the non-WebGL renderer sample the same light once
   // per face, in place of per-vertex shading and a depth buffer.
+  const opacity=visibility.map((v,i)=>v*(working(i) ? .99 : i<joint ? FIXED_OPACITY : .97-.07*distance[i]))
   const center = new V()
   function shade({i,points,normal:n}: Face) {
     center.set(0,0,0)
@@ -93,5 +92,5 @@ export function lighting(parts: Piece[], right: V, up: V, normal: V, joint = 0, 
     const lamp=sky+1.06*Math.max(0,n.dot(light))
     return Math.min(1.24,(lamp*exposure(i,center,n))**(1/2.2))
   }
-  return {opacity, exposure, shade, working}
+  return {opacity, exposure, shade, working, depths, visibility}
 }

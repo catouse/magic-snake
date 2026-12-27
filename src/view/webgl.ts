@@ -1,114 +1,37 @@
 import {
-  BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, ShaderMaterial, Vector2, Vector3,
-  DepthTexture, LessEqualCompare, LinearFilter, PerspectiveCamera, Scene, SRGBColorSpace, Texture, WebGLRenderer, WebGLRenderTarget
+  Color, CylinderGeometry, DataTexture, DepthTexture, InstancedBufferAttribute, InstancedMesh,
+  LessEqualCompare, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshBasicMaterial,
+  PerspectiveCamera, RepeatWrapping, Scene, ShaderMaterial, SRGBColorSpace, Texture,
+  Vector2, Vector3 as V, Vector4, WebGLRenderer, WebGLRenderTarget
 } from 'three'
 import type { Piece } from '../model/snake.ts'
-import { COUNT, SHORT_COUNT } from '../model/snake.ts'
+import { COLORS, COUNT, SHORT_COUNT, vertices } from '../model/snake.ts'
 import { basis } from '../model/view.ts'
-import { surfaces, TILE } from './surface.ts'
+import { surfaces, ROW, COLUMN, GAP, TILE } from './surface.ts'
 import { KEY_LIGHT, lighting } from './light.ts'
-import { atlas } from './draw.ts'
-import type { Shot } from './draw.ts'
+import { atlas, type Shot } from './draw.ts'
+import { prismGeometry, prismMatrix } from './prism.ts'
+import { vertexShader, fragmentShader, undercoat, bakedShader } from './acrylic.ts'
 
-// Each face carries its own tangent frame in screen space. Round the normals
-// near the moulded rim without changing where two hinges actually meet.
-const vertexShader = `
-  attribute vec3 across, panel;
-  attribute vec2 finish;
-  varying vec3 N, U, V, local, viewPoint;
-  varying vec2 texel, surface;
-  void main() {
-    N = normalMatrix * normal;
-    U = normalMatrix * across;
-    V = cross(N,U);
-    local = panel;
-    texel = uv;
-    surface = finish;
-    vec4 p = modelViewMatrix * vec4(position,1.);
-    viewPoint = p.xyz;
-    gl_Position = projectionMatrix * p;
+const pigments=COLORS.map(hex=>new Color(hex))
+
+// Filter the mould grain in object space. Without mipmaps the tiny highlights
+// would sparkle on every frame of a slow turn.
+function grain() {
+  const bytes=new Uint8Array(128*128*4)
+  let seed=739
+  for (let i=0;i<bytes.length;i++) {
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0
+    bytes[i]=seed>>>24
   }
-`
-const fragmentShader = `
-  uniform sampler2D plastic;
-  uniform sampler2DShadow depthMap;
-  uniform vec3 key;
-  uniform vec2 focal, tile, viewport;
-  uniform float offset, depthFactor;
-  varying vec3 N, U, V, local, viewPoint;
-  varying vec2 texel, surface;
-  vec2 screen, unit;
-  float bias, zUnit, facing;
-  // Test nearby pixels against the plane of the receiver. A continuous
-  // slope should not cast a shadow on itself.
-  float occlusion(vec2 d) {
-    float lift = max(.055,(bias-dot(d,N.xy))/facing);
-    return 1.-texture(depthMap,vec3(screen+d*unit,gl_FragCoord.z-lift*zUnit));
-  }
-  float contactShadow() {
-    if (offset==0.) return 0.;
-    // Pixel scale and the depth-buffer slope both vary with eye distance.
-    float inv = gl_FragCoord.w;
-    unit = focal*inv;
-    screen = gl_FragCoord.xy/viewport;
-    zUnit = depthFactor*inv*inv;
-    bias = offset/inv;
-    facing = max(.1,-dot(N,viewPoint)*inv);
-    // A working piece behind a translucent fold must stay legible.
-    float visible = texture(depthMap,vec3(screen,gl_FragCoord.z-bias*zUnit));
-    float blocked = occlusion(vec2(-.05,.08))+occlusion(vec2(-.11,.04))
-                  + occlusion(vec2(-.07,.17))+occlusion(vec2(-.18,.14))
-                  + occlusion(vec2(.014,.11))+occlusion(vec2(-.04,-.03))
-                  + occlusion(vec2(.04,-.01))+occlusion(vec2(-.095,.25));
-    return .097*visible*blocked;
-  }
-  float corner(float a,float b) {
-    float h = max(0.,.075-abs(a-b));
-    return min(a,b)-h*h/.3;
-  }
-  void main() {
-    vec3 n = N;
-    vec3 eye = normalize(-viewPoint);
-    vec2 sampleUV = texel;
-    float rim = 0.;
-    float cut = 1.;
-    if (local.z != 0.) {
-      vec2 p = local.xy;
-      vec2 farEdge = vec2(1.,abs(local.z))-p;
-      float width = .044;
-      float dist = corner(p.x,p.y);
-      vec2 bend = smoothstep(vec2(0.),vec2(width),p)-1.;
-      if (local.z < 0.) {
-        float diagonal = (1.-p.x-p.y)*.707107;
-        bend += .707107*(1.-smoothstep(0.,width,diagonal));
-        dist = corner(dist,diagonal);
-      } else {
-        bend += 1.-smoothstep(vec2(0.),vec2(width),farEdge);
-        dist = corner(dist,corner(farEdge.x,farEdge.y));
-      }
-      cut = smoothstep(-.007,.002,dist);
-      rim = min(1.,length(bend));
-      n = normalize(n + 1.25*(bend.x*U+bend.y*V));
-      // The pins sit inside the translucent shell, behind the solid rim.
-      if (local.z>1.) {
-        vec2 slope = vec2(dot(eye,U),dot(eye,V));
-        sampleUV -= tile*.09*slope*smoothstep(.095,.32,dist);
-      }
-    }
-    float diffuse = max(0.,dot(n,key));
-    vec3 sky = vec3(.345,.39,.46) + .14*max(n.y,0.) + .18*max(n.z,0.);
-    vec3 lamp = sky + vec3(1.12,1.06,.98)*diffuse;
-    vec3 base = texture2D(plastic, sampleUV).rgb;
-    vec3 body = base * lamp * surface.x;
-    vec3 r = reflect(-eye,n);
-    float gloss = pow(max(0.,dot(r,key)),7.);
-    float edge = pow(max(0.,1.-abs(dot(n,eye))),3.);
-    float strip = 1.-smoothstep(.015,.24,abs(r.y-.26*r.x-.55));
-    vec3 shine = vec3(.94,.97,1.) * (.22*gloss + .13*edge + .55*rim*diffuse + strip*(.085+rim*.3));
-    gl_FragColor = vec4((body+shine*surface.x)*(1.-contactShadow()), cut*min(1.,surface.y*(1.+rim*.15)));
-    #include <colorspace_fragment>
-  }
-`
+  const noise=new DataTexture(bytes,128,128)
+  noise.wrapS=noise.wrapT=RepeatWrapping
+  noise.generateMipmaps=true
+  noise.magFilter=LinearFilter
+  noise.minFilter=LinearMipmapLinearFilter
+  noise.needsUpdate=true
+  return noise
+}
 
 // Match the pixel scale of the control overlay on the plane through the
 // origin. Keep the actual vertices in 3D so depth and UVs interpolate correctly.
@@ -128,117 +51,156 @@ export function webgl(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext) {
   const renderer = new WebGLRenderer({ canvas, context: gl, alpha: true, antialias: true })
   const scene = new Scene()
   const camera = new PerspectiveCamera(45,1,1,250)
-  const art = atlas()
-  const map = new Texture(art)
-  map.colorSpace = SRGBColorSpace
-  map.anisotropy = Math.min(4,renderer.capabilities.getMaxAnisotropy())
-  map.flipY = false
-  const geometry = new BufferGeometry()
-  // At most one triangle and two rectangular faces point at the camera.
-  // Six vertices per face also leaves room for the exposed axle on a turn.
-  const capacity = (COUNT+SHORT_COUNT)*3*6
-  const position = new BufferAttribute(new Float32Array(capacity*3),3)
-  const uv = new BufferAttribute(new Float32Array(capacity*2),2)
-  const normals = new BufferAttribute(new Float32Array(capacity*3),3)
-  const across = new BufferAttribute(new Float32Array(capacity*3),3)
-  const panel = new BufferAttribute(new Float32Array(capacity*3),3)
-  const finish = new BufferAttribute(new Float32Array(capacity*2),2)
-  geometry.setAttribute('position',position)
-  geometry.setAttribute('uv',uv)
-  geometry.setAttribute('normal',normals)
-  geometry.setAttribute('across',across)
-  geometry.setAttribute('panel',panel)
-  geometry.setAttribute('finish',finish)
+  const noise=grain()
+  const geometry=prismGeometry()
+  const capacity=COUNT+SHORT_COUNT
+  const attribute=(name:string)=>{
+    const buffer=new InstancedBufferAttribute(new Float32Array(capacity*4),4)
+    geometry.setAttribute(name,buffer)
+    return buffer
+  }
+  const dye=attribute('dye'), flags=attribute('flags')
+  const front=attribute('frontLight'), back=attribute('backLight'), plate=attribute('plateLight')
   const depth = new DepthTexture(1,1)
   depth.minFilter = depth.magFilter = LinearFilter
   depth.compareFunction = LessEqualCompare
   const target = new WebGLRenderTarget(1,1,{depthTexture:depth})
-  const shadow = new MeshBasicMaterial({colorWrite:false,side:DoubleSide})
+  const shadow = new MeshBasicMaterial({colorWrite:false})
+  const behind=new WebGLRenderTarget(1,1,{generateMipmaps:true,minFilter:LinearMipmapLinearFilter})
+  const transmit=new ShaderMaterial({
+    vertexShader,fragmentShader:undercoat,uniforms:{depthMap:{value:depth}}
+  })
   const unit = new Vector2(), viewport = new Vector2()
   const material = new ShaderMaterial({
     vertexShader, fragmentShader, uniforms:{
-      plastic:{value:map}, depthMap:{value:depth}, key:{value:KEY_LIGHT}, focal:{value:unit}, viewport:{value:viewport},
-      tile:{value:new Vector2()}, offset:{value:0}, depthFactor:{value:camera.far*camera.near/(camera.far-camera.near)}
+      grain:{value:noise}, depthMap:{value:depth}, key:{value:KEY_LIGHT}, focal:{value:unit}, viewport:{value:viewport},
+      backgroundLight:{value:behind.texture}, offset:{value:0}, depthFactor:{value:camera.far*camera.near/(camera.far-camera.near)}
     },
-    side:DoubleSide, transparent:true, forceSinglePass:true
+    transparent:true
   })
-  const mesh = new Mesh(geometry,material)
-  mesh.frustumCulled = false
-  scene.add(mesh)
-  let last=0, samples=0, slow=0, limit=2
+  const texture=new Texture()
+  texture.colorSpace=SRGBColorSpace
+  texture.flipY=false
+  const baked=new ShaderMaterial({
+    vertexShader,fragmentShader:bakedShader,defines:{BAKED:1},transparent:true,uniforms:{
+      atlas:{value:texture},grid:{value:new Vector4(COLUMN,ROW,GAP,TILE)},key:{value:KEY_LIGHT}
+    }
+  })
+  const mesh=new InstancedMesh(geometry,material,capacity)
+  mesh.frustumCulled=false
+  const matrix=new Matrix4()
+  const axle=new Mesh(new CylinderGeometry(.19,.19,1,16),new MeshBasicMaterial({color:0xc9d6d1}))
+  const axis=new V(0,1,0)
+  scene.add(mesh,axle)
+  let probe=0, samples=0, slow=0, limit=2
   return {
     draw(parts: Piece[], shot: Shot, j: number) {
-      if (!art.naturalWidth || gl.isContextLost()) return
-      if (!map.version) {
-        map.needsUpdate = true
-        material.uniforms.tile.value.set(TILE/art.width,TILE/art.height)
-      }
+      if (gl.isContextLost()) return
       const { width, height } = shot
-      // On a slow renderer, trim only the model's pixel budget. The arrows,
-      // seams and grip label live on a separate, full-resolution canvas.
-      if (limit>1) {
-        const now=performance.now(), interval=now-last
-        last=now
-        if (interval>180) samples=slow=0
-        else if (interval>5) {
+      // The time until the next frame includes the cost of a slow GPU
+      // without counting pauses between finger movements.
+      if (limit>1 && !probe) {
+        const start=performance.now()
+        probe=requestAnimationFrame(()=>{
+          probe=0
+          const interval=performance.now()-start
+          if (interval<5 || interval>1000) return
           if (interval>35) slow++
-          if (++samples===10) {
-            if (slow>=3) {limit=1;canvas.style.filter='none'}
-            samples=slow=0
-          }
+          if (slow>=3) limit=1
+          if (++samples===10) samples=slow=0
+        })
+      }
+      // On slower devices the baked shell needs only eight triangles.
+      // The separate overlay keeps its full resolution.
+      if (limit===1 && mesh.material===material && atlas().naturalWidth) {
+        canvas.style.filter='none'
+        texture.image=atlas()
+        texture.needsUpdate=true
+        const compact=prismGeometry(true)
+        for (const key of ['dye','flags','frontLight','backLight','plateLight']) {
+          compact.setAttribute(key,geometry.getAttribute(key))
         }
+        mesh.geometry=compact
+        mesh.material=baked
       }
       const ratio = Math.min(limit,window.devicePixelRatio, Math.sqrt(2600000 / (width*height)))
       const w = Math.round(width*ratio), h = Math.round(height*ratio)
       if (canvas.width !== w || canvas.height !== h) renderer.setSize(w,h,false)
       const { right, up, normal, eye, focal } = setCamera(camera,shot)
-      // Draw the working joint first. Depth writes then allow just the
-      // nearest layer to show through, without stacking interior seams.
-      const { opacity, exposure, working } = lighting(parts,right,up,normal,j,eye)
-      const list = surfaces(parts,normal,j,eye).reverse()
-      if (j) list.sort((a,b)=>Number(working(b.i))-Number(working(a.i)))
-      const tangent = new Vector3()
-      let cursor = 0
-      for (const f of list) {
-        const n=f.normal
-        tangent.subVectors(f.points[1],f.points[0]).normalize()
-        const light=f.points.map(p=>exposure(f.i,p,n))
-        for (const index of f.tri ? [0,1,2] : [0,1,2,0,2,3]) {
-          const p = f.points[index]
-          position.setXYZ(cursor,p.x,p.y,p.z)
-          normals.setXYZ(cursor,n.x,n.y,n.z)
-          across.setXYZ(cursor,tangent.x,tangent.y,tangent.z)
-          finish.setXY(cursor,light[index],opacity[f.i])
-          const dx = index === 1 || index === 2 && !f.tri ? f.w : 0
-          const dy = index >= 2 ? f.h : 0
-          panel.setXYZ(cursor,dx/f.w,dy/f.w,f.inner?0:f.tri?-1:f.h/f.w)
-          uv.setXY(cursor,(f.sx+(f.inner?24:dx))/art.width,(f.sy+(f.inner?24:dy))/art.height)
-          cursor++
+      // Write the working pieces first so that a faded blocker can reveal
+      // the active hinge. Other pieces are drawn nearest first.
+      const { visibility, exposure, working, depths }=lighting(parts,right,up,normal,j,eye)
+      const order=parts.map((_,i)=>i).sort((a,b)=>Number(working(b))-Number(working(a)) || depths[b]-depths[a])
+      mesh.count=parts.length
+      order.forEach((i,k)=>{
+        const p=parts[i], c=pigments[i%pigments.length]
+        mesh.setMatrixAt(k,prismMatrix(p,matrix))
+        dye.setXYZW(k,c.r,c.g,c.b,i)
+        const first=i===0 || i===COUNT, last=i+1===parts.length || i+1===COUNT
+        flags.setXYZW(k,visibility[i],Number(first),Number(last),Number(i<j-1))
+        const v=vertices(p)
+        const n=new V().crossVectors(p.enter,p.leave)
+        const e=(index:number)=>exposure(i,v[index],n)
+        front.setXYZW(k,e(0),e(1),e(2),exposure(i,p.center,p.leave))
+        n.negate()
+        back.setXYZW(k,e(3),e(4),e(5),exposure(i,p.center,p.enter.clone().negate()))
+        n.subVectors(p.enter,p.leave).normalize()
+        plate.setXYZW(k,e(1),e(2),e(4),e(5))
+      })
+      for (const a of [mesh.instanceMatrix,dye,flags,front,back,plate]) a.needsUpdate=true
+      // A little of the connector is exposed when a return fold needs play.
+      axle.visible=false
+      if (j) {
+        const a=parts[j-1], b=parts[j]
+        const length=b.center.distanceTo(a.center)-1
+        if (length>1e-6) {
+          axle.visible=true
+          axle.position.lerpVectors(a.center,b.center,.5)
+          axle.scale.y=length+.02
+          axle.quaternion.setFromUnitVectors(axis,a.leave)
         }
       }
-      for (const attr of [position,uv,normals,across,panel,finish]) attr.needsUpdate = true
-      geometry.setDrawRange(0,cursor)
-      // A small depth prepass is enough for soft, local contact shadows.
-      if (limit>1) {
-        const density=Math.min(1,720/Math.max(width,height))
-        target.setSize(Math.round(width*density),Math.round(height*density))
+      // Reuse the contact shadow depth to find the colour immediately
+      // behind the nearest shell. The mip chain diffuses that second layer.
+      if (mesh.material===material) {
+        // Keep the blur levels even. Halving an odd-sized image can
+        // drop the thin seam behind a shell as it crosses the image centre.
+        const density=Math.min(1,768/Math.max(width,height))
+        const size=(n:number)=>Math.max(128,Math.round(n*density/128)*128)
+        target.setSize(size(width),size(height))
         unit.set(focal/width,focal/height)
         viewport.set(w,h)
         material.uniforms.offset.value=1.6/(density*focal)
         scene.overrideMaterial=shadow
         renderer.setRenderTarget(target)
         renderer.render(scene,camera)
+        behind.setSize(target.width,target.height)
+        scene.overrideMaterial=transmit
+        const showAxle=axle.visible
+        axle.visible=false
+        renderer.setRenderTarget(behind)
+        renderer.render(scene,camera)
+        axle.visible=showAxle
         renderer.setRenderTarget(null)
         scene.overrideMaterial=null
-      } else material.uniforms.offset.value=0
+      }
       renderer.render(scene,camera)
-      return list
+      if (j) return surfaces(parts,normal,j,eye)
     },
     dispose() {
-      map.dispose()
+      cancelAnimationFrame(probe)
+      noise.dispose()
+      axle.geometry.dispose()
+      axle.material.dispose()
+      mesh.dispose()
       shadow.dispose()
       target.dispose()
+      transmit.dispose()
+      behind.dispose()
+      texture.dispose()
+      baked.dispose()
       material.dispose()
+      if (mesh.geometry!==geometry) mesh.geometry.dispose()
       geometry.dispose()
       renderer.dispose()
       renderer.forceContextLoss()
