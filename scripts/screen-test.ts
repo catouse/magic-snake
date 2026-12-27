@@ -369,32 +369,54 @@ async function checkTurntable(page:Page){
 
 async function checkSounds(page:Page){
   const toggle=page.getByRole('switch',{name:'操作音效'})
+  const volume=page.getByRole('slider',{name:'音效音量'})
   const hands=page.getByRole('button',{name:/^实物跟拼/})
   await tap(page,'本机与备份')
   assert.ok(await toggle.isChecked())
+  assert.equal(await volume.inputValue(),'100')
+  await volume.fill('37')
   await toggle.tap()
   await page.reload()
-  // Keep the real offline request, decoder and playback. Observe only the
-  // starts of audible slices, including turns triggered by the 3D view.
+  // Observe the actual gain at each start without replacing offline playback.
   const played=await page.evaluateHandle(()=>{
-    const offsets:number[]=[]
+    const events:{offset:number,level:number}[]=[]
+    const createGain=AudioContext.prototype.createGain
+    let output:GainNode
+    AudioContext.prototype.createGain=function(){
+      output=createGain.call(this)
+      return output
+    }
     const start=AudioBufferSourceNode.prototype.start
     AudioBufferSourceNode.prototype.start=function(when,offset=0,duration){
       const data=this.buffer!, rate=data.sampleRate
       const section=data.getChannelData(0).subarray(offset*rate,(offset+duration!)*rate)
-      if(this.context.state==='running' && section.some(x=>Math.abs(x)>.01))offsets.push(offset)
+      if(this.context.state==='running' && section.some(x=>Math.abs(x)>.01))
+        events.push({offset,level:Math.round(output.gain.value*100)})
       start.call(this,when,offset,duration)
     }
-    return offsets
+    return events
   })
   await tap(page,'本机与备份')
   assert.ok(!await toggle.isChecked())
+  assert.ok(await volume.isDisabled())
+  assert.equal(await volume.inputValue(),'37')
   await tap(page,'关闭')
   await hands.tap()
   await tap(page,'返回')
   assert.deepEqual(await played.jsonValue(),[],'mute survives an offline restart')
   await tap(page,'本机与备份')
   await toggle.tap()
+  await page.waitForFunction(events=>events.length>0,played)
+  await volume.press('Home')
+  assert.equal(await volume.getAttribute('aria-valuetext'),'0%')
+  await tap(page,'关闭')
+  await hands.tap()
+  await tap(page,'返回')
+  await tap(page,'本机与备份')
+  await volume.press('End')
+  await page.waitForFunction(events=>events.length>=2,played)
+  assert.deepEqual(await played.evaluate(events=>events.splice(0).map(e=>e.level)),[37,100],'zero volume stays silent')
+  await volume.fill('37')
   await page.waitForFunction(events=>events.length>0,played)
   await tap(page,'关闭')
   await tap(page,'屏幕上拼')
@@ -411,12 +433,14 @@ async function checkSounds(page:Page){
   await tap(page,'第 33 步')
   await tap(page,'我拼好啦')
   await seen(page,'鹅蛋拼好啦！')
-  const sounds=await played.jsonValue()
+  const events=await played.jsonValue()
+  assert.ok(events.every(e=>e.level===37),'the preview and all five effects use the saved volume')
+  const sounds=events.map(e=>e.offset)
   assert.equal(sounds.length,9,'exactly one sound per action')
   const [turn,pick,stop]=sounds, undo=sounds[5], done=sounds[8]
   assert.equal(new Set([turn,pick,stop,undo,done]).size,5)
   assert.deepEqual(sounds,[turn,pick,stop,pick,turn,undo,pick,turn,done])
-  console.log('Offline sound, persistent mute, seam, turn, undo, blocked and finish passed')
+  console.log('Offline sound, saved volume, mute, seam, turn, undo, blocked and finish passed')
 }
 
 // The touch cases above run at real speed. In the complete walkthrough use

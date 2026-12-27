@@ -1,7 +1,7 @@
 import { useRef, useState } from 'preact/hooks'
 import { Download, HardDrive, Monitor, Moon, Sun, Upload, WifiOff } from 'lucide-preact'
 import { backup, restore } from '../storage.ts'
-import { setSoundEnabled, soundEnabled } from '../sound.ts'
+import { setSoundEnabled, setSoundVolume, soundEnabled, soundVolume } from '../sound.ts'
 import type { Library } from '../storage.ts'
 import { Dialog } from './Common.tsx'
 
@@ -41,6 +41,27 @@ function AppearancePicker(){
       </label>)}
     </div>
   </fieldset>
+}
+
+function SoundSettings(){
+  const [enabled,setEnabled]=useState(soundEnabled)
+  const [volume,setVolume]=useState(soundVolume)
+  const percent=volume+'%'
+  return <>
+    <label class="switch-row">操作音效
+      <input type="checkbox" role="switch" checked={enabled} onChange={e=>{
+        setEnabled(e.currentTarget.checked)
+        setSoundEnabled(e.currentTarget.checked)
+      }}/>
+    </label>
+    <label class="scrub volume">音量
+      <input type="range" min="0" max="100" step="1" value={volume} disabled={!enabled}
+        aria-label="音效音量" aria-valuetext={percent} style={{'--played':percent}}
+        onInput={e=>setVolume(e.currentTarget.valueAsNumber)}
+        onChange={e=>setSoundVolume(e.currentTarget.valueAsNumber)}/>
+      <span aria-hidden="true">{percent}</span>
+    </label>
+  </>
 }
 
 function download(library: Library) {
@@ -86,10 +107,7 @@ export function Settings({ library, close, replace, status }: {
     {!preview ? <>
       <h2>本机与备份</h2>
       <AppearancePicker/>
-      <label class="switch-row">操作音效
-        <input type="checkbox" role="switch" checked={soundEnabled}
-          onChange={e=>setSoundEnabled(e.currentTarget.checked)}/>
-      </label>
+      <SoundSettings/>
       <h3><HardDrive/>本机记录</h3>
       <p>{counts(library)}</p>
       <div class="pair">

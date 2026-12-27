@@ -223,7 +223,12 @@ dialog::backdrop{background:#19353460;backdrop-filter:blur(5px)}
 .locator-band,.edit-controls,.playbar{width:min(100%,820px);margin-inline:auto}
 .scrub{display:flex;align-items:center;gap:14px;padding-block:4px 6px;color:#506e68;
   font-size:15px;font-weight:600;user-select:none;-webkit-user-select:none}
-.scrub:has(:disabled){visibility:hidden}
+.locator-band .scrub:has(:disabled){visibility:hidden}
+.settings .volume{padding:0;font-size:16px;color:var(--muted)}
+.volume span{min-width:52px;text-align:center;font-variant-numeric:tabular-nums}
+.volume:has(:disabled){opacity:.55}
+.volume input:disabled{cursor:default}
+.volume+h3{margin-top:18px}
 .scrub input{
   --track:linear-gradient(to right,#168a73 var(--played,0%),#d8e6df var(--played,0%));
   flex:1;min-width:0;height:46px;margin:0;padding:0;border:0;appearance:none;-webkit-appearance:none;
