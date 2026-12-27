@@ -5,12 +5,18 @@
   padding:0 0 max(28px,env(safe-area-inset-bottom));gap:clamp(12px,2.7dvh,32px);
 }
 .showcase{display:grid;grid-template-columns:55% 42%;justify-content:space-between;align-items:center;min-height:0}
-.hero-toy{height:100%;width:100%;min-width:0;min-height:0;position:relative;padding:1.2% 1.5%;border-radius:48px}
-.hero-toy .art,.suggestions .art{
+.hero-toy{height:100%;width:100%;min-width:0;min-height:0;position:relative;padding:1.2% 1.5%;border-radius:48px;
+  cursor:grab;touch-action:pan-y pinch-zoom}
+.hero-toy:not(:disabled):active{cursor:grabbing;transform:none}
+.hero-toy .orbit{position:absolute;inset:0;padding:inherit;pointer-events:none;visibility:hidden}
+.hero-toy .orbit canvas{width:100%;height:100%}
+.hero-toy[data-live] .orbit{visibility:visible}
+.hero-toy[data-live] :is(.cast,.art){visibility:hidden}
+.hero-toy :is(.art,.orbit),.suggestions .art{
   filter:drop-shadow(0 2px 1px #1c352c26) drop-shadow(5px 10px 7px #653d222d);
   transition:transform .22s ease;object-fit:contain;
 }
-.hero-toy .art{filter:drop-shadow(0 2px 1px #193e2a30) drop-shadow(7px 13px 8px #583b2521)}
+.hero-toy :is(.art,.orbit){filter:drop-shadow(0 2px 1px #193e2a30) drop-shadow(7px 13px 8px #583b2521)}
 .hero-toy .cast{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;padding:inherit;
   transform:translate(.85%,5%);filter:blur(clamp(5px,1.1vw,16px)) saturate(1.5);opacity:.35}
 .home-info{width:100%;min-width:0;padding-right:1%}
@@ -54,7 +60,7 @@
 .success .stage{height:clamp(150px,38dvh,340px);margin:16px auto}
 .success .stage:not([data-adjusted]) .view-tools{display:none}
 @media(hover:hover){
-  .hero-toy:hover .art,.suggestions button:hover .art{transform:translateY(-4px) scale(1.025)}
+  .hero-toy:hover :is(.art,.orbit),.suggestions button:hover .art{transform:translateY(-4px) scale(1.025)}
 }
 @media(max-width:1020px){
   .home-actions button{padding:0 5%}

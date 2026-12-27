@@ -324,6 +324,49 @@ async function advanced(page:Page){
   console.log('Second-click collision, alternate sword, short ruler, saved assembly and blue rocket passed')
 }
 
+async function checkTurntable(page:Page){
+  await tap(page,'全部造型')
+  await tap(page,'鹅蛋')
+  await tap(page,'实物跟拼')
+  await tap(page,'查看全部步骤')
+  await tap(page,'第 4 步')
+  await tap(page,'返回')
+  await tap(page,'百变魔尺首页')
+  const hero=button(page,'查看鹅蛋立体图')
+  const live=hero.locator('.orbit canvas')
+  const frame=()=>hero.screenshot({scale:'css',animations:'disabled'})
+  await live.waitFor()
+  await seen(page,'第 4 / 33 步')
+  const first=await frame()
+  await page.waitForTimeout(300)
+  assert.ok(!first.equals(await frame()),'the home toy turns while idle')
+  const box=(await hero.boundingBox())!
+  const x=box.x+box.width/2, y=box.y+box.height/2
+  await page.mouse.move(x,y)
+  await page.mouse.down()
+  const held=await frame()
+  await page.waitForTimeout(250)
+  assert.ok(held.equals(await frame()),'holding the toy stops the turn')
+  await page.mouse.move(x+box.width/4,y,{steps:6})
+  const dragged=await frame()
+  assert.ok(!held.equals(dragged),'drag changes the angle')
+  await page.mouse.up()
+  assert.equal(await page.locator('dialog').count(),0)
+  await page.waitForTimeout(1250)
+  assert.ok(!dragged.equals(await frame()),'turn resumes after release')
+  await picture(page,'turntable')
+  await tap(page,'查看鹅蛋立体图')
+  await button(page,'看原卡').waitFor()
+  await tap(page,'关闭')
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await live.waitFor({state:'hidden'})
+  await hero.locator('.art').waitFor()
+  await page.emulateMedia({reducedMotion:'no-preference'})
+  await live.waitFor()
+  await seen(page,'第 4 / 33 步')
+  console.log('Offline home rotation, hold, drag, preview and reduced motion passed')
+}
+
 // The touch cases above run at real speed. In the complete walkthrough use
 // the accessibility buttons with a controlled animation clock, offline.
 async function catalog(page:Page){
@@ -421,6 +464,7 @@ for(const engine of full?[chromium]:[chromium,webkit]){
       await physicalAndDigital(page)
       await freePlay(page)
       await advanced(page)
+      await checkTurntable(page)
     }
     assert.deepEqual(errors,[])
   }catch(e){

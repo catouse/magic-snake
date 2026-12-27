@@ -26,7 +26,7 @@
   background:var(--mint);color:var(--green-dark)
 }
 [data-theme=dark] .art{filter:drop-shadow(1px 6px 5px #0005)}
-[data-theme=dark] .hero-toy .art{filter:drop-shadow(2px 9px 9px #020c164d)}
+[data-theme=dark] .hero-toy :is(.art,.orbit){filter:drop-shadow(2px 9px 9px #020c164d)}
 [data-theme=dark] .hero-toy .cast{opacity:.29}
 [data-theme=dark] .stage canvas:first-child{filter:drop-shadow(2px 5px 4px #0004) drop-shadow(6px 14px 10px #020c1629)}
 

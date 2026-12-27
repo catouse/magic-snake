@@ -6,6 +6,7 @@ import { isScreen } from '../storage.ts'
 import type { Library, Session } from '../storage.ts'
 import { Art, Stars } from './Common.tsx'
 import type { Choose } from './Common.tsx'
+import { Turntable } from './Turntable.tsx'
 
 const favorites=['heart','card-4','card-11','butterfly','card-1'].map(id=>playable.find(m=>m.id===id)!)
 
@@ -63,6 +64,7 @@ export function PlayChoices({model,library,resume,context}:ActionsProps) {
 
 interface HomeProps {
   model:Model
+  paused:boolean
   library:Library
   resume:(p:Session)=>void
   select:Choose
@@ -70,14 +72,11 @@ interface HomeProps {
   gallery:()=>void
 }
 
-export function Home({model,library,resume,select,choose,gallery}:HomeProps) {
+export function Home({model,library,resume,select,choose,gallery,paused}:HomeProps) {
   const done=library.completed.includes(model.id)
   return <main class="home">
     <div class="showcase">
-      <button class="hero-toy" key={model.id} onClick={()=>choose(model)} aria-label={'查看'+model.name+'立体图'}>
-        {!model.personal && <img class="cast" src={'./shapes/'+model.id+'.webp'} alt="" draggable={false}/>}
-        <Art model={model} eager/>
-      </button>
+      <Turntable model={model} choose={choose} paused={paused}/>
       <div class="home-info">
         <div class="model-title">
           <h1>{model.name}</h1>

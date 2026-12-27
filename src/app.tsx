@@ -115,7 +115,8 @@ function App() {
           </div>
         </header>
         {(page==='home'||page==='gallery') && offline===updateReady && !warning && <UpdateNotice saved={saving.current}/>}
-        {page==='home' && <Home {...handlers} model={favorite} select={m=>setFeatured(m.id)} gallery={()=>navigate('gallery')}/>}
+        {page==='home' && <Home {...handlers} model={favorite} paused={!!(dialog||settings||won)}
+          select={m=>setFeatured(m.id)} gallery={()=>navigate('gallery')}/>}
         {page==='gallery' && <Gallery {...handlers} archive={()=>navigate('archive')} back={()=>navigate('home')}/>}
         {page==='archive' && <Archive library={library} choose={setDialog} back={()=>navigate('gallery')}/>}
         {page==='quest' && <Quest {...handlers}/>}
