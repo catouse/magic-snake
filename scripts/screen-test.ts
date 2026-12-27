@@ -367,6 +367,58 @@ async function checkTurntable(page:Page){
   console.log('Offline home rotation, hold, drag, preview and reduced motion passed')
 }
 
+async function checkSounds(page:Page){
+  const toggle=page.getByRole('switch',{name:'操作音效'})
+  const hands=page.getByRole('button',{name:/^实物跟拼/})
+  await tap(page,'本机与备份')
+  assert.ok(await toggle.isChecked())
+  await toggle.tap()
+  await page.reload()
+  // Keep the real offline request, decoder and playback. Observe only the
+  // starts of audible slices, including turns triggered by the 3D view.
+  const played=await page.evaluateHandle(()=>{
+    const offsets:number[]=[]
+    const start=AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start=function(when,offset=0,duration){
+      const data=this.buffer!, rate=data.sampleRate
+      const section=data.getChannelData(0).subarray(offset*rate,(offset+duration!)*rate)
+      if(this.context.state==='running' && section.some(x=>Math.abs(x)>.01))offsets.push(offset)
+      start.call(this,when,offset,duration)
+    }
+    return offsets
+  })
+  await tap(page,'本机与备份')
+  assert.ok(!await toggle.isChecked())
+  await tap(page,'关闭')
+  await hands.tap()
+  await tap(page,'返回')
+  assert.deepEqual(await played.jsonValue(),[],'mute survives an offline restart')
+  await tap(page,'本机与备份')
+  await toggle.tap()
+  await page.waitForFunction(events=>events.length>0,played)
+  await tap(page,'关闭')
+  await tap(page,'屏幕上拼')
+  const first=byId('card-9').moves[0]
+  await choose(page,first[0]-1)
+  await choose(page,first[0])
+  await tap(page,direction([],first,true))
+  await seen(page,'第 2 / 33 步')
+  await tap(page,'撤销')
+  await seen(page,'第 1 / 33 步')
+  await tap(page,'返回')
+  await hands.tap()
+  await tap(page,'查看全部步骤')
+  await tap(page,'第 33 步')
+  await tap(page,'我拼好啦')
+  await seen(page,'鹅蛋拼好啦！')
+  const sounds=await played.jsonValue()
+  assert.equal(sounds.length,9,'exactly one sound per action')
+  const [turn,pick,stop]=sounds, undo=sounds[5], done=sounds[8]
+  assert.equal(new Set([turn,pick,stop,undo,done]).size,5)
+  assert.deepEqual(sounds,[turn,pick,stop,pick,turn,undo,pick,turn,done])
+  console.log('Offline sound, persistent mute, seam, turn, undo, blocked and finish passed')
+}
+
 // The touch cases above run at real speed. In the complete walkthrough use
 // the accessibility buttons with a controlled animation clock, offline.
 async function catalog(page:Page){
@@ -465,6 +517,7 @@ for(const engine of full?[chromium]:[chromium,webkit]){
       await freePlay(page)
       await advanced(page)
       await checkTurntable(page)
+      await checkSounds(page)
     }
     assert.deepEqual(errors,[])
   }catch(e){

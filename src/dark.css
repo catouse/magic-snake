@@ -53,8 +53,8 @@
 [data-theme=dark] .art.reference{mix-blend-mode:normal;filter:none}
 [data-theme=dark] .step-list button:not([aria-current=step]){background:var(--control)}
 [data-theme=dark] .save input{background:var(--line);border-color:#688691}
-[data-theme=dark] .turn-stop input:not(:checked){background:#5d737f}
-[data-theme=dark] .turn-stop input:checked:before{background:var(--on-green)}
+[data-theme=dark] .switch-row input:not(:checked){background:#5d737f}
+[data-theme=dark] .switch-row input:checked:before{background:var(--on-green)}
 
 /* Teal controls stay distinct from the six toy colours. */
 [data-theme=dark] .timeline span{background:var(--edge)}

@@ -12,6 +12,7 @@ import { targetShape } from '../model/match.ts'
 import { endPose, practiceStep, turnProblem, undoMove } from '../model/play.ts'
 import type { ScreenProgress } from '../model/play.ts'
 import { Stage } from '../view/Stage.tsx'
+import { playSound } from '../sound.ts'
 import { CanvasArt, Dialog } from './Common.tsx'
 import { CountSeams, guideText } from './Lesson.tsx'
 
@@ -152,6 +153,7 @@ export function ScreenPlay({model,progress,change,back,finish}:PlayProps){
   }
   function pick(j:number){
     if(busy || step?.halfway)return
+    if(j)playSound(step && step.move[0]!==j?'stop':'pick')
     clear();setHint(false)
     setPicked(j)
     if(!step || step.move[0]===j)setUnfold(false)
@@ -172,6 +174,7 @@ export function ScreenPlay({model,progress,change,back,finish}:PlayProps){
     const move:Move=[selected,d]
     const problem=turnProblem(pose,move,step)
     if(problem){
+      playSound('stop')
       if(Array.isArray(problem)){
         setBlocked(problem)
         setError('这两段会碰到，换个方向试试')
@@ -186,14 +189,17 @@ export function ScreenPlay({model,progress,change,back,finish}:PlayProps){
   }
   function land(){
     if(!motion)return
+    const undoing=(progress.short??progress.turns).length<history.length
     if(repeat.current && canRepeat){
       // Both quarter-turns were checked before starting the first one.
+      playSound('turn')
       repeat.current=false
       save([...(progress.short??progress.turns),motion.move],motion.move)
       return
     }
     setPicked(guided?0:motion.move[0])
     setMotion(undefined)
+    playSound(undoing?'undo':'turn')
   }
   function restart(){
     clear();setPicked(0);setHint(false);setUnfold(false);setPopup(undefined);setReset(v=>v+1)
@@ -231,7 +237,7 @@ export function ScreenPlay({model,progress,change,back,finish}:PlayProps){
           <button class="secondary" onClick={undo}><Undo2/>撤销</button>
           <button class="primary" onClick={()=>{
             if(join)setJoining(true)
-            else {setPicked(0);setHint(false);clear();change({...p,short:[]})}
+            else {playSound('pick');setPicked(0);setHint(false);clear();change({...p,short:[]})}
           }}>{join?'合起来':'换 24 段短尺'}<ChevronRight/></button>
         </>}
       </footer>

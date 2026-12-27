@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { playSound } from '../sound.ts'
 import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Eye, Gauge, Lightbulb, ListOrdered, Pause, Play, Repeat, Rotate3D, RotateCcw, RotateCw, ScanLine } from 'lucide-preact'
 import type { Model } from '../data/catalog.ts'
 import type { Progress } from '../storage.ts'
@@ -176,6 +177,7 @@ export function Lesson({ model, progress, change, finish, back }: LessonProps) {
     setReplay(x=>x+1)
   }
   function jump(n:number) {
+    if(n!==step)playSound(n>step?'turn':'undo')
     setSteps(false)
     setHint(0)
     replayStep()
@@ -282,7 +284,7 @@ export function Lesson({ model, progress, change, finish, back }: LessonProps) {
         {speeds.map(speed=><button key={speed} class="tool" aria-pressed={playback.speed===speed}
           onClick={()=>{configure({...playback,speed});setSettings(false)}}>{speed}×</button>)}
       </div>
-      <label class="turn-stop">转到位后暂停
+      <label class="switch-row">转到位后暂停
         <input type="checkbox" role="switch" checked={playback.pauseAfterTurn}
           onChange={e=>configure({...playback,pauseAfterTurn:e.currentTarget.checked})}/>
       </label>

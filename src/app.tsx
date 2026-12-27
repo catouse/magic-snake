@@ -7,6 +7,7 @@ import type { Piece } from './model/snake.ts'
 import { complete, emptyLibrary, find, isScreen, personal, readLibrary, saveProgress, writeLibrary } from './storage.ts'
 import type { Library, Session, Work } from './storage.ts'
 import { activateUpdate, prepareOffline, updateReady } from './offline.ts'
+import { playSound } from './sound.ts'
 import { Archive, Gallery, Preview, Quest, Success } from './ui/Gallery.tsx'
 import { Lesson } from './ui/Lesson.tsx'
 import { ScreenPlay } from './ui/ScreenPlay.tsx'
@@ -74,12 +75,14 @@ function App() {
     setPage(tab);window.scrollTo(0,0)
   }
   function start(p:Session){
+    if(!lesson)playSound('pick')
     setDialog(undefined)
     setFeatured(p.id)
     setLesson(p)
     update(saveProgress(library!,p))
   }
   function store(w:Work){
+    playSound('done')
     update({...library!,works:[w,...library!.works]})
     setEditing(false)
     setDialog(personal(w))
@@ -89,6 +92,7 @@ function App() {
   const favorite=find(library,featured??library.progress[0]?.id)??playable[0]
   function finish(pieces?:Piece[]){
     if(!lesson || !current)return
+    playSound('done')
     update(complete(library!,current.id,lesson.mode))
     setLesson(undefined)
     setWon({model:current,pieces,challenge:lesson.mode==='challenge'||lesson.mode==='guess'})
@@ -116,11 +120,11 @@ function App() {
         </header>
         {(page==='home'||page==='gallery') && offline===updateReady && !warning && <UpdateNotice saved={saving.current}/>}
         {page==='home' && <Home {...handlers} model={favorite} paused={!!(dialog||settings||won)}
-          select={m=>setFeatured(m.id)} gallery={()=>navigate('gallery')}/>}
+          select={m=>{playSound('pick');setFeatured(m.id)}} gallery={()=>navigate('gallery')}/>}
         {page==='gallery' && <Gallery {...handlers} archive={()=>navigate('archive')} back={()=>navigate('home')}/>}
         {page==='archive' && <Archive library={library} choose={setDialog} back={()=>navigate('gallery')}/>}
         {page==='quest' && <Quest {...handlers}/>}
-        {page==='studio' && <Studio library={library} choose={setDialog} create={()=>setEditing(true)}/>}
+        {page==='studio' && <Studio library={library} choose={setDialog} create={()=>{playSound('pick');setEditing(true)}}/>}
       </>}
     {settings && <Settings library={library} status={offline} close={()=>setSettings(false)}
       replace={async l=>{

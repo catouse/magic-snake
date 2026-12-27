@@ -8,6 +8,7 @@ import type { Library, Work } from '../storage.ts'
 import { personal } from '../storage.ts'
 import { bestView } from '../model/view.ts'
 import { Stage } from '../view/Stage.tsx'
+import { playSound } from '../sound.ts'
 import { CanvasArt, Dialog, Locator, PieceName, Tile } from './Common.tsx'
 import type { Choose } from './Common.tsx'
 
@@ -27,7 +28,7 @@ export function Editor({ back, save, number }: EditorProps) {
   const [cursor,setCursor]=useState(0)
   const [joint,setJoint]=useState(18)
   const [reset,setReset]=useState(0)
-  const [active,setActive]=useState<Move>()
+  const [active,setActive]=useState<{move:Move,undoing:boolean}>()
   const [contact,setContact]=useState<[number,number]>()
   const [problem,setProblem]=useState('')
   const [confirm,setConfirm]=useState<'leave'|'restart'|null>(null)
@@ -42,11 +43,11 @@ export function Editor({ back, save, number }: EditorProps) {
     setProblem('');setContact(undefined)
   }
   function pick(j:number){
-    if (!busy) { setJoint(j);clearWarning() }
+    if (!busy) { playSound('pick');setJoint(j);clearWarning() }
   }
-  function animate(m: Move){
+  function animate(m: Move,undoing=false){
     start.current=current
-    setActive(m)
+    setActive({move:m,undoing})
     setJoint(m[0])
     clearWarning()
   }
@@ -55,6 +56,7 @@ export function Editor({ back, save, number }: EditorProps) {
     const m: Move = [joint,d]
     const blocked=collision(current,m)
     if(blocked){
+      playSound('stop')
       const [a,b]=blocked
       setContact(blocked)
       setProblem('会碰到'+colorName(a-1)+'色和'+colorName(b-1)+'色的部分，换个方向试试')
@@ -67,7 +69,7 @@ export function Editor({ back, save, number }: EditorProps) {
   function undo(){
     if (!cursor||busy)return
     const [j,d]=moves[cursor-1]
-    animate([j,-d as Turn])
+    animate([j,-d as Turn],true)
     setCursor(cursor-1)
   }
   function redo(){
@@ -78,6 +80,7 @@ export function Editor({ back, save, number }: EditorProps) {
   function prepare(){
     const short=simplify(moves.slice(0,cursor))
     if (!short.length) {
+      playSound('stop')
       setProblem('魔尺已经回到起点啦，先扭出一个新造型吧')
       return
     }
@@ -98,8 +101,8 @@ export function Editor({ back, save, number }: EditorProps) {
       <button class="tool" onClick={redo} disabled={cursor===moves.length||busy}><Redo2/>重做</button>
       <button class="tool" onClick={()=>setConfirm('restart')} disabled={!moves.length||busy}>重来</button>
     </header>
-    <Stage key={reset} pose={active?start.current:current} move={active} selected={joint} editor blocked={contact}
-      onFinish={()=>setActive(undefined)} onPick={pick} onTurn={turn} onView={v=>chosenView.current=v}
+    <Stage key={reset} pose={active?start.current:current} move={active?.move} selected={joint} editor blocked={contact}
+      onFinish={()=>{playSound(active?.undoing?'undo':'turn');setActive(undefined)}} onPick={pick} onTurn={turn} onView={v=>chosenView.current=v}
       label="自由创作，点接缝选择转动的位置"/>
     <div class="edit-controls">
       <div class={'notice'+(problem?' problem':'')} aria-live="polite">

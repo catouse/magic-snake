@@ -1,6 +1,7 @@
 import { useRef, useState } from 'preact/hooks'
 import { Download, HardDrive, Monitor, Moon, Sun, Upload, WifiOff } from 'lucide-preact'
 import { backup, restore } from '../storage.ts'
+import { setSoundEnabled, soundEnabled } from '../sound.ts'
 import type { Library } from '../storage.ts'
 import { Dialog } from './Common.tsx'
 
@@ -85,6 +86,10 @@ export function Settings({ library, close, replace, status }: {
     {!preview ? <>
       <h2>本机与备份</h2>
       <AppearancePicker/>
+      <label class="switch-row">操作音效
+        <input type="checkbox" role="switch" checked={soundEnabled}
+          onChange={e=>setSoundEnabled(e.currentTarget.checked)}/>
+      </label>
       <h3><HardDrive/>本机记录</h3>
       <p>{counts(library)}</p>
       <div class="pair">

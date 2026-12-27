@@ -8,7 +8,7 @@ import type { AddressInfo } from 'node:net'
 const mime: Record<string,string>={
   '.css':'text/css', '.html':'text/html', '.js':'text/javascript',
   '.webmanifest':'application/manifest+json', '.webp':'image/webp',
-  '.svg':'image/svg+xml', '.png':'image/png'
+  '.svg':'image/svg+xml', '.png':'image/png', '.wav':'audio/wav'
 }
 
 export async function fixture(prefix='/') {
