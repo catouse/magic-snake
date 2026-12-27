@@ -3,7 +3,7 @@ import { Vector3 as Vec } from 'three'
 export const COUNT = 36
 export const SHORT_COUNT = 24
 export const QUARTER = Math.PI / 2
-export const COLORS = ['#3059dc', '#f0518c', '#42b9ee', '#ff9825', '#a05adc', '#16c19c']
+export const COLORS = ['#3459f5', '#ff397e', '#1ab9ff', '#ff900a', '#9842f6', '#00cc96']
 export const NAMES = ['深蓝', '粉', '浅蓝', '橙', '紫', '绿']
 export const color = (i: number) => COLORS[i % 6]
 export const colorName = (i: number) => NAMES[i % 6]

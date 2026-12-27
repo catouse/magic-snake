@@ -2,10 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Vector3 as V } from 'three'
 import { playable } from '../src/data/catalog.ts'
-import { countView, gripPoint, obscured, turnView } from '../src/model/guide.ts'
+import { countRange, countView, gripPoint, obscured, turnView } from '../src/model/guide.ts'
 import { COUNT, SHORT_COUNT, frames, geometry, hinge, locate, rotated, straight, vertices } from '../src/model/snake.ts'
-import { basis, cameraDistance, framing } from '../src/model/view.ts'
-import { projection } from '../src/view/draw.ts'
+import { basis, cameraDistance, displayView, framing } from '../src/model/view.ts'
+import { countShot, projection } from '../src/view/draw.ts'
 
 const rulers=playable.flatMap(m=>[
   {name:m.name,moves:m.moves,count:COUNT},
@@ -45,6 +45,37 @@ test('a single view shows every seam on the way to each built-in turn', () => {
       }
     })
   }
+})
+
+test('screen close-ups retain every visible counting path in portrait and landscape',()=>{
+  let checked=0
+  for(const ruler of rulers){
+    const poses=frames(ruler.moves,ruler.count)
+    ruler.moves.forEach(([j],i)=>{
+      const pose=poses[i], previous=ruler.moves[i-1]?.[0]
+      const pieces=geometry(pose),points=pieces.flatMap(vertices)
+      const view=displayView(pieces,countView(pose,j,previous))
+      const distance=cameraDistance(points)
+      const origin=framing(points,view,distance).center
+      const ref=locate(j,previous,pose)
+      const region=pieces.slice(...countRange(ref,ruler.count)).flatMap(vertices)
+      for(const [width,height] of [[1076,455],[706,755],[296,300]]){
+        const shot=countShot({view,origin,distance,width,height,scale:1},region)
+        const {project,eye}=projection(shot)
+        for(let k=0;k<=ref.distance;k++){
+          const seam=ref.start+k*ref.direction
+          if(!seam || seam===ruler.count)continue
+          const label=ruler.name+' '+(i+1)+' / '+seam+' at '+width
+          const {pivot}=hinge(pieces,seam)
+          const {x,y}=project(pivot)
+          assert.ok(x>=20 && x<=width-20 && y>=20 && y<=height-20,label)
+          assert.ok(!obscured(pieces,seam,pivot,eye!.clone().sub(pivot).normalize()),label)
+        }
+      }
+      checked++
+    })
+  }
+  assert.equal(checked,1763)
 })
 
 test('the default camera keeps key points in sight throughout every built-in turn', () => {

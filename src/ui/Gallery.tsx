@@ -1,10 +1,11 @@
 import { useState } from 'preact/hooks'
-import { ArrowRight, Award, Check, ChevronRight, CirclePlay, Eye, Image, Play, Rotate3D, Shapes, Trophy } from 'lucide-preact'
-import { catalog, playable, stepCount } from '../data/catalog.ts'
+import { ArrowRight, Award, Check, ChevronRight, CirclePlay, Image, Rotate3D, Shapes, Trophy } from 'lucide-preact'
+import { catalog, playable } from '../data/catalog.ts'
 import type { Model } from '../data/catalog.ts'
 import { frames } from '../model/snake.ts'
-import { find } from '../storage.ts'
-import type { Library, Progress } from '../storage.ts'
+import { PlayChoices, screenStart } from './Home.tsx'
+import type { Piece } from '../model/snake.ts'
+import type { Library, Session } from '../storage.ts'
 import { Stage } from '../view/Stage.tsx'
 import { Art, Back, Dialog, LinkButton, Stars, Tile } from './Common.tsx'
 import type { Choose } from './Common.tsx'
@@ -12,12 +13,11 @@ import type { Choose } from './Common.tsx'
 interface Props {
   library: Library
   choose: Choose
-  resume: (p: Progress) => void
+  resume: (p: Session) => void
 }
 
-export function Preview({ model:m, library, resume, choose, close }: Props & {model: Model,close:()=>void}) {
+export function Preview({ model:m, library, resume, choose, close, challenge }: Props & {model: Model,close:()=>void,challenge:boolean}) {
   const [original, setOriginal]=useState(false)
-  const p=library.progress.find(a=>a.id===m.id)
   const variant=m.pair && playable.find(other=>other.variantOf===m.id)
   const source=m.variantOf ? catalog.find(item=>item.id===m.variantOf) : m.card ? m : undefined
   return <Dialog label={m.name} onClose={close} className="preview">
@@ -38,12 +38,7 @@ export function Preview({ model:m, library, resume, choose, close }: Props & {mo
     </> : original && source ? <Art model={source} reference/> :
       <Stage pose={frames(m.moves).at(-1)!} pair={m.pair} view={m.view} tiltFlat={!m.personal} label={m.name}/>}
     {original && (m.variantOf || m.pair) && <p class="variant-note">{m.note}</p>}
-    <div class="pair">
-      <button class="primary" onClick={()=>resume({id:m.id, step:p?.step??0, mode:'learn'})}>
-        <Play fill="currentColor" size={19}/>{p?.step?'接着拼':'跟着拼'}
-      </button>
-      <button class="secondary" onClick={()=>resume({id:m.id,step:p?.step??0,mode:'guess'})}><Eye/>看图挑战</button>
-    </div>
+    <PlayChoices model={m} resume={resume} library={library} context={challenge?'quest':'gallery'}/>
     {variant && <button class="variant" onClick={()=>choose(variant)}>
       <Art model={variant}/>36 段改编版「{variant.name}」<ChevronRight size={20}/>
     </button>}
@@ -51,20 +46,6 @@ export function Preview({ model:m, library, resume, choose, close }: Props & {mo
       <Art model={source}/>双尺版「{source.name}」<ChevronRight size={20}/>
     </button>}
   </Dialog>
-}
-
-function Resume({ m, progress, action }: { m: Model, progress: Progress, action: () => void }) {
-  const guess=progress.mode==='guess'
-  return <button class="resume" onClick={action}>
-    <Art model={m}/>
-    <div class="resume-info">
-      <div class="heading"><h2>{m.name}</h2>
-        <span>{m.pair?'双尺 · ':''}{guess?'看图挑战':progress.step?'第 '+progress.step+' / '+stepCount(m)+' 步':'准备摆直'}</span>
-      </div>
-      {!guess && <div class="bar"><i style={{width:100*progress.step/stepCount(m)+'%'}}/></div>}
-      <span class="primary"><Play fill="currentColor" size={19}/>{guess?'继续挑战':'接着拼'}</span>
-    </div>
-  </button>
 }
 
 function Filter({ selected, change }: {selected: number, change:(n:number)=>void}) {
@@ -83,15 +64,13 @@ const journey=playable.filter(m=>!m.pair).sort((a,b)=>a.level-b.level || a.moves
 const pairs=playable.filter(m=>m.pair)
 const gallery=[...journey,...pairs]
 
-export function Gallery({library,choose,resume,archive}:Props & {archive:()=>void}) {
+export function Gallery({library,choose,archive,back}:Omit<Props,'resume'> & {archive:()=>void,back:()=>void}) {
   const [filter,setFilter]=useState(0)
-  const p=library.progress[0], current=p && find(library,p.id)
-  const list=gallery.filter(m=>m.id!==current?.id && (filter===0 || (filter===-2 ? m.pair : filter===-1 ? !m.card : m.level===filter)))
+  const list=gallery.filter(m=>filter===0 || (filter===-2 ? m.pair : filter===-1 ? !m.card : m.level===filter))
   return <main class="main">
-    {current && <Resume m={current} progress={p} action={()=>resume(p)}/>}
     <div class="section-head">
-      <h1>{current?'换个造型':'选个造型'}</h1>
-      <LinkButton action={archive}>全部卡片</LinkButton>
+      <div class="heading gallery-title"><Back name="首页" back={back}/><h1>全部造型</h1></div>
+      <LinkButton action={archive}>按卡号找</LinkButton>
     </div>
     <Filter selected={filter} change={setFilter}/>
     <div class="grid">
@@ -123,9 +102,11 @@ export function Archive({library,choose,back}:Omit<Props,'resume'> & {back:()=>v
 
 export function Quest({library,choose,resume}:Props) {
   const left=journey.filter(m=>!library.completed.includes(m.id))
-  const [level,setLevel]=useState(left[0]?.level ?? 1)
-  const current=left[0]
+  const recent=library.progress.find(p=>p.mode==='challenge' && !library.completed.includes(p.id))
+  const last=playable.find(m=>m.id===recent?.id)
+  const [level,setLevel]=useState(last?.pair?4:last?.level??left[0]?.level??1)
   const inGroup=journey.filter(m=>m.level===level)
+  const current=last && (last.pair?4:last.level)===level ? last : left.find(m=>m.level===level)
   return <main class="main">
     <div class="section-head">
       <h1>我的成就</h1>
@@ -144,7 +125,7 @@ export function Quest({library,choose,resume}:Props) {
     </div>
     <div class="section-head">
       <div class="heading"><h2>第 {level} 组</h2><Stars n={level}/></div>
-      {current && <button class="link" onClick={()=>resume({id:current.id,step:library.progress.find(p=>p.id===current.id)?.step??0,mode:'guess'})}>
+      {current && <button class="link" onClick={()=>resume(screenStart(library,current.id,true))}>
         <CirclePlay size={19}/>继续闯关<ArrowRight size={18}/>
       </button>}
     </div>
@@ -163,14 +144,14 @@ export function Quest({library,choose,resume}:Props) {
   </main>
 }
 
-export function Success({ model, library, home, again }: { model: Model, library: Library, home:()=>void, again:Choose }) {
+export function Success({ model, library, home, again, pieces }: { model: Model, library: Library, home:()=>void, again:Choose, pieces?:Piece[] }) {
   const next=(model.pair ? pairs : journey).find(m=>!library.completed.includes(m.id))
   return <Dialog label="拼好啦" className="success" onClose={home}>
     <div class="celebrate"><Trophy/><h2>{model.name}拼好啦！</h2></div>
-    <Art model={model}/>
+    {pieces?<Stage pose={[]} pieces={pieces} view={model.view} tiltFlat={!model.personal} label={model.name+'作品'}/>:<Art model={model}/>}
     <div class="pair">
-      <button class="secondary" onClick={home}>回到图鉴</button>
-      {next && <button class="primary" onClick={()=>again(next)}>下一个<ChevronRight/></button>}
+      <button class="secondary" onClick={home}>{pieces?'回首页':'回到图鉴'}</button>
+      {next && <button class="primary" onClick={()=>again(next)}>再拼一个<ChevronRight/></button>}
     </div>
   </Dialog>
 }

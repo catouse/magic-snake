@@ -149,7 +149,7 @@ export const fragmentShader = /* glsl */ `
 
   vec3 behindPanel(vec2 p, vec2 slope, vec3 base, vec3 dye, float aa) {
     vec3 nylon = .53*dye+.23*sqrt(dye)+.228;
-    float frost=aa+.008+.009*length(slope);
+    float frost=aa+.004+.005*length(slope);
     if (ends.y<.5) base=hub(p,slope,-1.,base,nylon,frost);
     if (ends.z<.5) base=hub(p,slope,1.,base,nylon,frost);
     // Four clear locating posts sit much closer to the shell.
@@ -164,23 +164,24 @@ export const fragmentShader = /* glsl */ `
   }
 
   vec3 behindTriangle(vec2 p, vec2 slope, vec3 base, vec3 dye, float aa) {
-    // The same posts, seen side-on, and the small central retaining tab.
+    // Side view of the posts and the circular retaining pin. The pin
+    // behind the outer shell shifts with the refracted eye direction.
     vec2 q=p+slope*.134;
     vec2 u=vec2(abs(q.x)-.342,q.y-.098);
     float leg=box(u,vec2(.055,.096),.014);
-    vec2 v=p+slope*.089-vec2(0.,.133);
-    float tab=box(v,vec2(.058,.086),.01);
-    float a=mask(leg,.018+aa), b=mask(tab,.014+aa);
+    vec2 v=p+slope*.072-vec2(0.,.199);
+    float pin=length(v);
+    float a=mask(leg,.018+aa);
     vec2 core=p+slope*.43-vec2(0.,.31);
     float nut=length(vec2(abs(core.x)-.308,core.y));
-    base=base*(1.-.43*mask(nut-.213,.16+aa))+(.34*dye+.070)*mask(nut-.107,.118+aa);
-    base*=1.-.23*a-.1*b;
-    base+=mask(abs(leg)-.008,.016+aa)*(.18*dye+.059);
-    base+=(.42*dye+.072)*(a*smoothstep(-.055,.04,u.x)+b*.29);
-    base+=(.23*dye+.06)*mask(abs(tab)-.008,.008+aa)*(.48+.51*smoothstep(-.04,.05,v.x));
-    float pin=length(v-vec2(.001,.008));
-    base*=1.-.37*mask(pin-.026,.012+aa);
-    base+=(dye*.36+.11)*mask(length(v-vec2(.008,.015))-.011,.014+aa);
+    base=base*(1.-.49*mask(nut-.213,.16+aa))+(.34*dye+.018)*mask(nut-.107,.118+aa);
+    base*=1.-.27*a;
+    base+=mask(abs(leg)-.008,.016+aa)*(.18*dye+.013);
+    base+=(.4*dye+.028)*a*smoothstep(-.055,.04,u.x);
+    base*=1.-.68*mask(length(v+vec2(-.009,.019))-.079,.012+aa);
+    base+=(.58*dye+.04)*mask(pin-.066,aa+.002);
+    base+=(.46*dye+.49)*mask(abs(pin-.066)-.006,aa+.001)*(.32+.68*smoothstep(-.04,.05,v.y-v.x));
+    base+=.21*mask(length(v-vec2(-.026,.028))-.017,.008+aa);
     return base;
   }
 
@@ -203,7 +204,7 @@ export const fragmentShader = /* glsl */ `
     return min(min(z,y),min(leg.x,leg.y));
   }
 
-  // The outer wall refracts the next segment. A frosted shell spreads it
+  // The polished outer wall refracts the next segment. The inner wall diffuses it
   // over a larger area as the optical path through the wedge gets longer.
   vec4 transmitted(vec3 eye, vec3 n, float path, float rough) {
     vec2 unit=focal*gl_FragCoord.w;
@@ -212,7 +213,7 @@ export const fragmentShader = /* glsl */ `
     vec2 uv=gl_FragCoord.xy/viewport+unit*bend*(.019+.21*path);
     // Four overlapping footprints soften the boundary between texels.
     // One large mip sample makes a narrow seam pulse during a slow pan.
-    float spread=.066+.165*path+.021*rough;
+    float spread=.042+.080*path+.014*rough;
     float lod=log2(max(1.,pixels*.395*spread));
     vec2 a=unit*.235*spread, b=vec2(a.x,-a.y);
     vec4 rear=.25*(textureLod(backgroundLight,uv+a,lod)+textureLod(backgroundLight,uv-a,lod)
@@ -235,12 +236,12 @@ export const fragmentShader = /* glsl */ `
     bool panel=!side && m.y<-.38;
     float wall=(.707107-P.y-abs(P.x))*.707107;
     float edge=side?min(wall,P.y):min(.5-abs(P.z),panel?wall:.5-abs((abs(P.x)-P.y)*.707107));
-    float bevel=1.-smoothstep(.005,.025,edge);
-    float ring=mask(abs(edge-.050)-.004,aa+.002);
+    float bevel=1.-smoothstep(.006,.035,edge);
+    float ring=mask(abs(edge-.047)-.008,aa+.002);
     float film=smoothstep(.044,.067,edge);
     float rough=fine.x+.19*mist.x;
     float haze=texture2D(grain,uv*.037+.13).y-.5;
-    vec3 dye=pow(resin.rgb,vec3(1.135));
+    vec3 dye=pow(resin.rgb,vec3(1.07));
     float nl=dot(key,n);
     float diffuse=max(0.,(nl+.21)/1.21);
     float wrap=.5+.5*n.y;
@@ -259,55 +260,66 @@ export const fragmentShader = /* glsl */ `
       // a narrow, more saturated band of transmitted light.
       float lens=length(q-vec2(0.,side?.235:0.)+.19*slope);
       vec3 tint=mix(dye,dye*dye,.48);
-      vec3 cloud=dye*(.395+.251*thin)+.023*sqrt(dye);
-      base=cloud+lightIn*(.21+.16*thin)*dye+.032*lightIn;
+      vec3 cloud=dye*(.52+.38*thin)+.035*sqrt(dye);
+      base=cloud+lightIn*(.54+.23*thin)*dye+.006*lightIn;
       base+=.105*dye*(mist.y*.20+haze);
       // At a grazing angle the inner lip shifts below the outer seam.
       vec2 a=q+.068*slope;
       float innerWall=side?min((.707107-a.y-abs(a.x))*.707107,a.y):min(.5-abs(a.y),(.707107-abs(a.x))*.707107);
       float surfaceLight=smoothstep(-.94,.81,nl-.52*q.x+.46*q.y);
-      base*=.62+.43*smoothstep(.13,.57,lens);
+      base*=.83+.45*smoothstep(.09,.58,lens);
       float density=smoothstep(.026,.225,innerWall);
       // The pale cyan shell lets the most light through. Near the perimeter
       // the thick double wall masks the colour of the piece underneath.
       float clear=smoothstep(.23,.42,min(dye.g,dye.b));
-      float window=(.11+.33*clear)*density*through.a;
-      base=mix(base,lightIn*(.38+.56*sqrt(dye))+.035*dye,window);
+      float window=(.12+.27*clear)*density*through.a;
+      base=mix(base,lightIn*(.26+.71*sqrt(dye))+.20*dye,window);
       base*=.73+.27*smoothstep(.03,.15,innerWall);
       base+=.067*tint*smoothstep(.16,.45,path);
       vec3 inner=side?behindTriangle(q,slope,base,dye,aa):behindPanel(q,slope,base,dye,aa);
       float edgeLight=.47+.42*dot(normalize(q+vec2(.001)),vec2(-.6,.8))+.12*haze;
-      base=mix(tint*(.14+.41*edgeLight),inner,film);
-      float line=mask(abs(edge-.032)-.007,aa+.003);
-      base*=1.-.44*line;
-      glow+=ring*(.23*dye+.085)*(.13+edgeLight)*(.42+.78*surfaceLight);
+      base=mix(tint*(.28+.56*edgeLight),inner,film);
+      float line=mask(abs(edge-.031)-.01,aa+.002);
+      base*=1.-.77*line;
+      // Bright inner fillet and displaced coloured lip describe the shell
+      // even when the rounded bevel spans less than a display pixel.
+      float lip=mask(abs(innerWall-.076)-.008,aa+.007);
+      glow+=ring*(.72*dye+.41)*(.36+edgeLight)*(.65+.72*surfaceLight);
+      glow+=lip*(.42*sqrt(dye)+.075)*(.45+.62*surfaceLight);
+      glow+=.48*tint*mask(abs(innerWall-.099)-.026,aa+.089);
       glow+=tint*(.092+.46*edgeLight)*mask(abs(innerWall-.065)-.008,aa+.024);
       glow+=dye*.164*mask(abs(innerWall-.103)-.004,aa+.065)*edgeLight;
       glow+=mask(abs(edge-.018)-.004,aa+.001)*tint*.35;
-      scatter=(.006+.008*wrap+.008*diffuse)*(1.+.86*rough)*film;
+      scatter=(.002+.002*wrap+.003*diffuse)*(1.+.35*rough)*film;
     } else {
       vec2 q=vec2(P.z,(abs(P.x)-P.y)*.707107);
       base=cover(q,dye,aa,(m.x<0.?ends.y:ends.z)>.5);
     }
     vec3 body=base*lamp+vec3(scatter);
-    body*=1.+(fine.y*.096+mist.z*.026+haze*.047)*film;
+    body*=1.+(fine.y*.028+mist.z*.009+haze*.018)*film;
     vec3 r=reflect(-eye,n);
     float fresnel=pow(1.-nv,4.);
     vec2 room=r.xy+viewPoint.xy*.076;
     // Broaden subpixel reflections over the curved rim instead of
     // letting a highlight jump from pixel to pixel during a turn.
-    float width=mix(.33,.139,bevel)+.38*footprint;
+    float width=mix(.17,.114,bevel)+.38*footprint;
     float cloud=pow(max(0.,dot(r,key)),6.);
     float strip=1.-smoothstep(.04,width,abs(room.y-.38*room.x-.57));
     float fill=1.-smoothstep(.025,width,abs(room.x+.28*room.y-.92));
     float skylight=1.-smoothstep(.01,.47,abs(room.y-.39*room.x+.31));
-    float sheen=.06*cloud+.092*strip+.085*fill+.031*skylight;
-    vec3 reflection=vec3(.91,.96,1.)*(sheen*(.74+.43*rough)+.113*fresnel);
+    float sheen=.033*cloud+.12*strip+.10*fill+.012*skylight;
+    vec3 reflection=vec3(.91,.96,1.)*(sheen*(.74+.31*rough)+.09*fresnel);
     float rim=bevel*(1.-.69*footprint);
-    reflection+=rim*(.016+.54*strip+.40*fill+.22*cloud+.13*fresnel);
-    reflection+=bevel*(.014+.12*max(nl,0.));
-    vec3 rgb=(body+reflection+glow)*light*(1.-.74*contactShadow());
-    rgb=mix(rgb,.72*rgb+vec3(.126,.137,.132),ends.w*.61);
+    reflection+=rim*(.046+1.02*strip+.76*fill+.48*cloud+.28*fresnel);
+    reflection+=bevel*(.013+.08*max(nl,0.));
+    float glint=mask(abs(edge-.020)-.005,aa+.001);
+    reflection+=glint*(.12+.62*max(nl,0.)+.38*strip);
+    vec3 rgb=(body*light+(reflection+glow)*(.51+.49*light))*(1.-.59*contactShadow());
+    // Coloured rims refract a narrow catchlight. Preserve its white core
+    // while keeping the adjacent wall saturated at thumbnail scale.
+    float peak=max(rgb.r,max(rgb.g,rgb.b));
+    rgb=max(vec3(.0006),rgb*1.22-.09*min(peak,.9));
+    rgb=mix(rgb,.68*rgb+vec3(.095,.103,.099),ends.w*.48);
     vec3 high=max(vec3(0.),rgb-.78);
     rgb=min(rgb,vec3(.78))+high/(1.+high*4.55);
     gl_FragColor=vec4(rgb,min(1.,ends.x*(1.+.15*bevel)));

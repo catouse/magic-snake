@@ -9,7 +9,7 @@ import { COLORS, COUNT, SHORT_COUNT, vertices } from '../model/snake.ts'
 import { basis } from '../model/view.ts'
 import { surfaces, ROW, COLUMN, GAP, TILE } from './surface.ts'
 import { KEY_LIGHT, lighting } from './light.ts'
-import { atlas, type Shot } from './draw.ts'
+import { atlas, softwareRenderer, type Shot } from './draw.ts'
 import { prismGeometry, prismMatrix } from './prism.ts'
 import { vertexShader, fragmentShader, undercoat, bakedShader } from './acrylic.ts'
 
@@ -141,8 +141,7 @@ export function webgl(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext) {
   // A CPU rasterizer can spend hundreds of milliseconds on a single
   // full-size frame. Avoid that first stalled drag. All GPUs (and unknown
   // renderers) start at full quality and follow measured frame times.
-  const info=gl.getExtension('WEBGL_debug_renderer_info')
-  const software=!!info && /SwiftShader|llvmpipe|software rasterizer/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))
+  const software=softwareRenderer(gl)
   const budget=new MotionBudget(software)
   let probe=0, reduced=false
   let compact:ReturnType<typeof prismGeometry>|undefined

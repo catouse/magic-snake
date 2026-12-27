@@ -63,20 +63,21 @@ export function CanvasArt({ pose, view, pair }: { pose: Pose, view: View, pair?:
   return <canvas ref={ref} width="480" height="332" class="art" aria-hidden="true"/>
 }
 
-export function Art({ model, reference = false }: { model: Model, reference?: boolean }) {
+export function Art({ model, reference = false, eager = false }: { model: Model, reference?: boolean, eager?: boolean }) {
   if (model.personal) return <CanvasArt pose={frames(model.moves).at(-1)!} view={model.view}/>
   const original = model.card && reference
   const src = original ? './cards/'+model.id.slice(5)+'.webp' : './shapes/'+model.id+'.webp'
-  return <img src={src} loading="lazy" decoding="async" class={'art'+(original?' reference':'')}
+  return <img src={src} loading={eager?"eager":"lazy"} decoding="async" class={'art'+(original?' reference':'')}
     draggable={false} alt={reference ? model.name+'原卡' : ''}/>
 }
 
 export function Tile({ model: m, choose, library, index }: { model: Model, choose: Choose, library: Library, index: number }) {
   const done=library.completed.includes(m.id)
+  const started=library.progress.some(p=>p.id===m.id)
   return <button class={'tile tone-'+index%8} onClick={()=>choose(m)} aria-label={m.name+(m.pair?'，双尺':'')+(done?'，已拼好':'')}>
     <div class="tile-meta">
       {m.card ? <span class="number">{String(m.card).padStart(2,'0')}{m.pair?' · 双尺':''}</span> : <span class="extra-label">{m.personal?'作品':'拓展'}</span>}
-      {done && <span class="checked"><Check size={17} strokeWidth={3.5}/></span>}
+      {done ? <span class="checked"><Check size={17} strokeWidth={3.5}/></span> : started && <span class="started">继续拼</span>}
     </div>
     <Art model={m}/>
     <div class="tile-label"><b>{m.name}</b><Stars n={m.level}/></div>

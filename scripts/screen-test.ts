@@ -1,0 +1,427 @@
+import assert from 'node:assert/strict'
+import { chromium, webkit } from 'playwright'
+import type { Page } from 'playwright'
+import { playable, stepCount } from '../src/data/catalog.ts'
+import { turnView } from '../src/model/guide.ts'
+import { endPose } from '../src/model/play.ts'
+import { COUNT, geometry, SHORT_COUNT } from '../src/model/snake.ts'
+import type { Move, Turn } from '../src/model/snake.ts'
+import { basis, PLAY_VIEW } from '../src/model/view.ts'
+import { backup, emptyLibrary } from '../src/storage.ts'
+import type { Session } from '../src/storage.ts'
+import { fixture } from './fixture.ts'
+
+const landscape={width:1133,height:744}, portrait={width:744,height:1133}
+const phone={width:375,height:812}, small={width:320,height:568}
+const narrow={width:568,height:320}, desktop={width:1440,height:900}
+const byId=(id:string)=>playable.find(m=>m.id===id)!
+const button=(p:Page,name:string)=>p.getByRole('button',{name,exact:true})
+const tap=(p:Page,name:string)=>button(p,name).tap()
+const seen=(p:Page,text:string)=>p.getByText(text,{exact:true}).waitFor()
+const ready=(p:Page)=>p.locator('.screen-bar button:last-child:enabled').waitFor()
+const arrows=['左转一格','右转一格'] as const
+const shots=process.env.SCREENSHOTS
+async function picture(p:Page,name:string) {
+  if(!shots)return
+  await p.evaluate(async()=>Promise.all(Array.from(document.images,i=>i.decode())))
+  await p.screenshot({path:shots+'/'+p.context().browser()!.browserType().name()+'-'+name+'.png',scale:'css',animations:'disabled'})
+}
+function direction(moves:Move[],[j,d]:Move,guided=false,size=COUNT){
+  const parts=geometry(endPose(moves,size))
+  const view=guided?turnView(parts,[j,d]):PLAY_VIEW
+  return arrows[(parts[j].enter.dot(basis(view).normal)<-1e-6)===(d>0)?1:0]
+}
+function flipped(moves:Move[],size=COUNT):Move[]{
+  return moves.flatMap(([j,d])=>Array<Move>(Math.abs(d)).fill([size-j,Math.sign(d) as Turn]))
+}
+async function fit(p:Page) {
+  await p.evaluate(()=>new Promise<void>(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))))
+  const failures=await p.evaluate(()=>{
+    const failed:string[]=[]
+    if(document.documentElement.scrollWidth>innerWidth+1)failed.push('page width')
+    for(const key of document.querySelectorAll<HTMLElement>('.screen-play button:not(.rail button), .home-actions button, .lesson-head button')){
+      const bounds=key.getBoundingClientRect()
+      if(bounds.x<-1 || bounds.y<-1 || bounds.right>innerWidth+1 || bounds.bottom>innerHeight+1 ||
+        bounds.height<43 || bounds.width<43)failed.push(key.outerHTML.slice(0,84))
+      if(!key.closest('dialog') && !document.querySelector('dialog') && !key.contains(document.elementFromPoint(
+        bounds.x+bounds.width/2,bounds.y+bounds.height/2)))failed.push('covered '+key.outerHTML.slice(0,84))
+    }
+    return failed
+  })
+  assert.deepEqual(failures,[],JSON.stringify(p.viewportSize()))
+}
+async function choose(page:Page,j:number){
+  if(!await page.locator('.rail').count()) await tap(page,await button(page,'换接缝').count()?'换接缝':'展开选缝')
+  await tap(page,'第 '+j+' 道缝')
+}
+async function physicalAndDigital(page:Page){
+  const home=page.locator('.home-actions')
+  await picture(page,'toy-home')
+  await tap(page,'爱心')
+  await button(page,'查看爱心立体图').waitFor()
+  await tap(page,'鱼')
+  for(const size of [desktop,portrait,small,phone,landscape]){
+    await page.setViewportSize(size)
+    await fit(page)
+    if(size!==landscape)await picture(page,'home-'+size.width)
+  }
+  await tap(page,'屏幕上拼')
+  await seen(page,'从深蓝头数第 5 道缝')
+  // The initial preview shares the overlay with the dots until the 3D
+  // renderer has painted its own canvas. Only measure the marks after that.
+  await page.waitForFunction(()=>document.querySelector<HTMLCanvasElement>('.board canvas')!.width>400)
+  await fit(page)
+  await picture(page,'search')
+  // Read the actual projected marks. Tap the fourth seam in 3D before
+  // counting together. The screen never marks a particular answer.
+  const overlay=page.locator('.board canvas[role=img]')
+  const dots=await overlay.evaluate((c:HTMLCanvasElement)=>{
+    const ctx=c.getContext('2d')!, data=ctx.getImageData(0,0,c.width,c.height).data
+    const result:{x:number,y:number}[]=[]
+    let first=-1,top=c.height,bottom=0
+    for(let x=0;x<c.width;x++){
+      let use=false
+      for(let y=0;y<c.height;y++) if(data[(x+y*c.width)*4+3]>100){
+        use=true
+        top=Math.min(top,y);bottom=Math.max(bottom,y)
+      }
+      if(use && first===-1)first=x
+      if(!use && first>=0){
+        result.push({x:(x+first)/2*c.clientWidth/c.width,y:(top+bottom)/2*c.clientHeight/c.height})
+        first=-1;top=c.height;bottom=0
+      }
+    }
+    return result
+  })
+  assert.ok(dots.length>=7,JSON.stringify(dots))
+  await overlay.tap({position:dots[4]})
+  await seen(page,'再往绿头数 1 道缝')
+  await tap(page,'帮我数')
+  await tap(page,'暂停')
+  while(await button(page,'数下一道').isEnabled())await tap(page,'数下一道')
+  await tap(page,'选这道缝')
+  await seen(page,'转两格，就是半圈')
+  const key=button(page,arrows[1])
+  await fit(page)
+  const before=await key.boundingBox()
+  await tap(page,arrows[1])
+  await seen(page,'再往同一边转一格')
+  assert.deepEqual(await key.boundingBox(),before,'keep the arrows at the seam between clicks')
+  await page.setViewportSize(portrait)
+  await fit(page)
+  await picture(page,'half')
+  await tap(page,'返回')
+  await tap(page,'实物跟拼')
+  await tap(page,'查看全部步骤')
+  await tap(page,'第 3 步')
+  await tap(page,'返回')
+  await page.reload()
+  await seen(page,'第 3 / 5 步')
+  await seen(page,'第 1 / 5 步')
+  await picture(page,'both')
+  await home.locator('.primary').tap()
+  await seen(page,'再往同一边转一格')
+  await page.setViewportSize(landscape)
+  await tap(page,arrows[0])
+  await seen(page,'沿刚才的方向再转一格')
+  await tap(page,arrows[1])
+  await seen(page,'从上次那道缝往绿头数 6 道')
+  await picture(page,'find-bend')
+  await choose(page,9)
+  await seen(page,'再往绿头数 2 道缝')
+  await choose(page,11)
+  await picture(page,'bend')
+  for(const size of [small,narrow,portrait,landscape]){
+    await page.setViewportSize(size)
+    await fit(page)
+    if(size!==landscape)await picture(page,'bend-'+size.width)
+  }
+  await tap(page,'看示范')
+  await page.locator('dialog h2').filter({hasText:'第 2 / 5 步'}).waitFor()
+  await tap(page,'上一步')
+  await tap(page,'下一步')
+  await tap(page,'重播')
+  await tap(page,'继续拼')
+  await seen(page,'转两格，就是半圈')
+  const rect=(await key.boundingBox())!
+  const x=rect.x+rect.width/2, y=rect.y+rect.height/2
+  // Starting off the arrow must orbit only, even when crossing the control.
+  await page.mouse.move(x+100,y)
+  await page.mouse.down()
+  await page.mouse.move(x-18,y,{steps:6})
+  await page.mouse.up()
+  await seen(page,'转两格，就是半圈')
+  await tap(page,'回正')
+  await page.mouse.move(x,y)
+  await page.mouse.down()
+  await page.mouse.move(x+31,y-13,{steps:6})
+  await page.mouse.up()
+  await seen(page,'再往同一边转一格')
+  await tap(page,'撤销')
+  await seen(page,'从上次那道缝往绿头数 6 道')
+  await choose(page,11)
+  await key.dblclick()
+  await seen(page,'第 3 / 5 步')
+  const moves=byId('card-1').moves
+  for(let i=2;i<moves.length;i++){
+    await choose(page,moves[i][0])
+    const name=direction(moves.slice(0,i),moves[i],true)
+    await tap(page,name)
+    await seen(page,'再往同一边转一格')
+    await tap(page,name)
+    if(i<4)await seen(page,'第 '+(i+2)+' / 5 步')
+  }
+  await seen(page,'鱼拼好啦！')
+  await picture(page,'fish-done')
+  await tap(page,'回首页')
+  await seen(page,'第 3 / 5 步')
+  await home.locator('.secondary').tap()
+  await tap(page,'查看全部步骤')
+  await tap(page,'第 5 步')
+  await tap(page,'我拼好啦')
+  await tap(page,'回到图鉴')
+  await tap(page,'闯关')
+  await seen(page,'已拼好 1 / 72')
+  console.log('Direct 3D pick, guidance, tap, swipe, rapid pair, reorientation, separate bookmarks and shared completion passed')
+}
+
+async function freePlay(page:Page){
+  await tap(page,'继续闯关')
+  await seen(page,'屏幕闯关')
+  await picture(page,'challenge')
+  await tap(page,'观察目标')
+  await tap(page,'继续拼')
+  await tap(page,'看提示')
+  await tap(page,'收起提示')
+  await tap(page,'看提示')
+  await tap(page,'看示范')
+  await tap(page,'下一步')
+  await tap(page,'继续拼')
+  const turns:Move[]=[]
+  for(const [j,d] of [[18,1],[19,1],[19,1],[20,1]] as Move[]){
+    if(j!==turns.at(-1)?.[0])await choose(page,j)
+    await tap(page,direction(turns,[j,d]))
+    await ready(page)
+    turns.push([j,d])
+  }
+  await seen(page,'这两段会碰到，换个方向试试')
+  await picture(page,'contact')
+  await tap(page,'重来')
+  await tap(page,'继续拼')
+  await tap(page,'重来')
+  await tap(page,'重新开始')
+  // Fold the other end of the square first. Hints and inspecting the 3D
+  // target must leave the custom pose undisturbed.
+  turns.length=0
+  for(const [j,d] of flipped(byId('square').moves)){
+    if(j!==turns.at(-1)?.[0] || !await button(page,'换接缝').count())await choose(page,j)
+    await tap(page,direction(turns,[j,d]))
+    turns.push([j,d])
+    if(turns.length<6)await ready(page)
+    if(turns.length===1){
+      await tap(page,'看提示')
+      await tap(page,'看示范')
+      await tap(page,'继续拼')
+      await tap(page,'返回')
+      await page.reload()
+      await seen(page,'继续闯关')
+      await page.locator('.home-actions .primary').tap()
+      assert.equal(await button(page,'撤销').isEnabled(),true)
+    }
+  }
+  await seen(page,'正方形拼好啦！')
+  await tap(page,'回首页')
+  await tap(page,'闯关')
+  await seen(page,'已拼好 2 / 72')
+  await page.locator('.awards button').last().tap()
+  const next=await page.locator('.grid .tile-label b').first().textContent()
+  await tap(page,'继续闯关')
+  assert.equal(await page.locator('.lesson-head h1').textContent(),next,'continue in the chosen group')
+  await tap(page,'返回')
+  console.log('Free order, blocked sweep, restart, reference, hints and challenge resume passed')
+}
+async function restoreProgress(page:Page,progress:Session[]){
+  await tap(page,'本机与备份')
+  const buffer=Buffer.from(backup({...emptyLibrary(),progress}))
+  await page.locator('input[type=file]').setInputFiles({name:'screen.json',mimeType:'application/json',buffer})
+  await tap(page,'确认覆盖并恢复')
+  await seen(page,'已恢复备份。')
+  await tap(page,'关闭')
+  await page.reload()
+  await page.locator('.home-actions .primary').tap()
+}
+async function advanced(page:Page){
+  const stairs=byId('card-4')
+  const turns=stairs.moves.slice(0,-1).flatMap(([j,d])=>Array<Move>(Math.abs(d)).fill([j,Math.sign(d) as Turn]))
+  await restoreProgress(page,[{id:stairs.id,mode:'practice',turns}])
+  await choose(page,25)
+  await tap(page,direction(turns,[25,-2],true))
+  await seen(page,'这两段会碰到，换个方向试试')
+  await picture(page,'stairs')
+  const marks=await page.locator('.board canvas[role=img]').evaluate((c:HTMLCanvasElement)=>{
+    const {data}=c.getContext('2d')!.getImageData(0,0,c.width,c.height)
+    let orange=0
+    for(let k=0;k<data.length;k+=4)if(data[k]===179 && data[k+1]===70 && data[k+2]===19)orange++
+    return orange
+  })
+  assert.ok(marks>300,'collision markers must be in the frame')
+  await button(page,direction(turns,[25,2],true)).dblclick()
+  await seen(page,'阶梯拼好啦！')
+  await tap(page,'回首页')
+  const sword=byId('card-2')
+  const route=flipped(sword.moves)
+  const last=route.pop()!
+  await restoreProgress(page,[{id:sword.id,mode:'challenge',turns:route}])
+  await tap(page,'看提示')
+  await seen(page,'看看剑柄两边的护手一样长吗？')
+  await choose(page,last[0])
+  await tap(page,direction(route,last))
+  await seen(page,'剑拼好啦！')
+  await picture(page,'blue-tip')
+  await tap(page,'回首页')
+  const rocket=byId('card-37')
+  const long=flipped(rocket.moves)
+  await restoreProgress(page,[{id:rocket.id,mode:'challenge',turns:long}])
+  await tap(page,'换 24 段短尺')
+  await seen(page,'24 段 · 箭身上半部')
+  await choose(page,23)
+  await tap(page,arrows[1])
+  await ready(page)
+  await page.reload()
+  await page.locator('.home-actions .primary').tap()
+  await seen(page,'24 段 · 箭身上半部')
+  assert.ok(await button(page,'撤销').isEnabled())
+  await tap(page,'返回')
+  const short=flipped(rocket.pair!.moves,SHORT_COUNT)
+  const finish=short.pop()!
+  await restoreProgress(page,[{id:rocket.id,mode:'challenge',turns:long,short}])
+  await page.setViewportSize(small)
+  await fit(page)
+  await choose(page,finish[0])
+  await fit(page)
+  await picture(page,'small-pair')
+  await page.setViewportSize(narrow)
+  await fit(page)
+  await picture(page,'narrow-pair')
+  await page.setViewportSize(landscape)
+  await tap(page,direction(short,finish,false,SHORT_COUNT))
+  await seen(page,'把两部分合起来')
+  await page.reload()
+  await page.locator('.home-actions .primary').tap()
+  await seen(page,'把两部分合起来')
+  await picture(page,'pair-ready')
+  await tap(page,'合起来')
+  await seen(page,'火箭拼好啦！')
+  await picture(page,'blue-rocket')
+  await tap(page,'回首页')
+  console.log('Second-click collision, alternate sword, short ruler, saved assembly and blue rocket passed')
+}
+
+// The touch cases above run at real speed. In the complete walkthrough use
+// the accessibility buttons with a controlled animation clock, offline.
+async function catalog(page:Page){
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await page.clock.install({time:0})
+  await page.clock.pauseAt(10000)
+  const press=(name:string)=>button(page,name).dispatchEvent('click')
+  let clicks=0,steps=0,done=0
+  for(const model of playable){
+    if(done%5===0)await page.setViewportSize(done%10===0?landscape:portrait)
+    await press('全部造型')
+    await press(model.name+(model.pair?'，双尺':''))
+    await press('屏幕上拼')
+    const count=stepCount(model)
+    let n=0
+    async function play(moves:Move[],size:number){
+      const history:Move[]=[]
+      for(const move of moves){
+        const [j,d]=move
+        const expected='第 '+(++n)+' / '+count+' 步'
+        const context=model.name+' '+expected
+        const selecting=await page.evaluate(()=>{
+          const key=document.querySelector<HTMLButtonElement>('.change-seam')
+          key?.click()
+          return !!key
+        })
+        if(selecting)await page.locator('.rail button').nth(j-1).dispatchEvent('click')
+        const name=direction(history,move,true,size)
+        for(let i=0;i<Math.abs(d);i++){
+          const info=await page.evaluate(name=>{
+            const key=document.querySelector<HTMLButtonElement>('.turn-arcs button[aria-label="'+name+'"]')
+            const bounds=key?.getBoundingClientRect()
+            if(!key || !bounds || key.disabled || !key.contains(document.elementFromPoint(bounds.x+bounds.width/2,bounds.y+bounds.height/2)))
+              throw Error('unreachable arrow: '+document.body.innerText)
+            const step=document.querySelector('.step-text')?.textContent
+            const tip=document.querySelector('.screen-bar strong')?.textContent
+            key.click()
+            return {step,tip}
+          }, name)
+          assert.equal(info.step,expected,context)
+          if(i)assert.equal(info.tip,'再往同一边转一格',context)
+          await page.clock.fastForward(40)
+          clicks++
+        }
+        history.push(move)
+      }
+    }
+    await play(model.moves,COUNT)
+    if(model.pair){
+      await press('换 24 段短尺')
+      n++
+      await play(model.pair.moves,SHORT_COUNT)
+      await press('合起来')
+      await page.clock.fastForward(3500)
+      n++
+    }
+    await page.clock.fastForward(200)
+    assert.equal(n,count,model.id)
+    assert.equal(await page.locator('.success h2').textContent(),model.name+'拼好啦！')
+    await press('回首页')
+    steps+=n
+    done++
+    if(done%10===0)console.log(done,'screen tutorials,',steps,'steps,',clicks,'clicks')
+  }
+  assert.equal(done,78)
+  assert.equal(steps,1775)
+  assert.equal(clicks,2358)
+  await page.clock.resume()
+  await page.reload()
+  await tap(page,'闯关')
+  await seen(page,'已拼好 72 / 72')
+  await page.locator('.awards button').last().tap()
+  assert.equal(await page.locator('.section-head .meta').textContent(),'6 / 6')
+  console.log(done,'screen tutorials,',steps,'steps,',clicks,'clicks and both sets of achievements passed')
+}
+
+const full=process.argv.includes('--catalog')
+for(const engine of full?[chromium]:[chromium,webkit]){
+  const server=await fixture('/screen/')
+  const browser=await engine.launch({headless:true,channel:full?'chromium':undefined})
+  const page=await browser.newPage({viewport:landscape,isMobile:true,hasTouch:true,locale:'zh-CN',deviceScaleFactor:full?1:2})
+  const errors:string[]=[]
+  page.on('pageerror',e=>errors.push(e.message))
+  page.setDefaultTimeout(12000)
+  try{
+    await page.goto(server.url)
+    await tap(page,'本机与备份')
+    await seen(page,'已准备好离线使用')
+    await tap(page,'关闭')
+    await page.waitForFunction(()=>!!navigator.serviceWorker.controller)
+    server.close()
+    console.log(engine.name(),browser.version())
+    if(full)await catalog(page)
+    else {
+      await physicalAndDigital(page)
+      await freePlay(page)
+      await advanced(page)
+    }
+    assert.deepEqual(errors,[])
+  }catch(e){
+    await picture(page,'failure')
+    console.error((await page.locator('body').innerText()).slice(0,400),errors)
+    throw e
+  }finally{
+    await browser.close()
+    server.close()
+  }
+}

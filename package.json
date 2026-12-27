@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test": "node --test tests/*.test.ts",
     "test:browser": "node scripts/browser-test.ts",
+    "test:screen": "node scripts/screen-test.ts",
     "test:catalog": "node scripts/catalog-test.ts",
     "benchmark": "node scripts/benchmark.ts",
     "audit:cards": "node scripts/check-cards.ts"

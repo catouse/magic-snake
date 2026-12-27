@@ -33,6 +33,19 @@ export function projection(shot: Shot) {
   return { ...b, project, eye, pixelsPerUnit }
 }
 
+// Crop the verified counting angle in screen space. Moving the camera to
+// the centre of the selected stretch can hide a seam behind a nearer fold.
+export function countShot(overview:Shot, region:V[], zoom=1):Shot {
+  const {width,height}=overview
+  const {project}=projection({...overview,scale:1})
+  const bounds=new Box2()
+  for(const point of region)bounds.expandByPoint(project(point))
+  const {min,max}=bounds
+  const scale=Math.max(1,Math.min((width-44)/(max.x-min.x),(height-44)/(max.y-min.y),height*.52,178))*zoom
+  const x=(width-min.x-max.x)*scale/2, y=(height-min.y-max.y)*scale/2
+  return {...overview,scale,pan:{x,y}}
+}
+
 // Clip the edge a..b to the region behind each drawn face. The face plane
 // sets the depth, and each side and the eye form a plane bounding the view.
 function hiddenIntervals(a:V, b:V, list:Face[], normal:V, eye?:V) {
@@ -172,10 +185,15 @@ export function snapshot(ctx: CanvasRenderingContext2D, parts: Piece[], shot: Sh
 
 function fallback(canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext('2d')!
+  let reduced=false
   return {
-    reduced:false,
-    draw(parts: Piece[], shot: Shot, j: number, _moving:boolean): Face[] | undefined {
-      const ratio = Math.min(2, window.devicePixelRatio)
+    get reduced(){return reduced},
+    draw(parts: Piece[], shot: Shot, j: number, moving:boolean): Face[] | undefined {
+      if(moving!==reduced){
+        reduced=moving
+        canvas.style.filter=canvas.style.maskImage=moving?'none':''
+      }
+      const ratio = Math.min(moving?1:2, window.devicePixelRatio)
       const w = Math.round(shot.width*ratio), h = Math.round(shot.height*ratio)
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h }
       return snapshot(ctx,parts,shot,j)
@@ -184,35 +202,54 @@ function fallback(canvas: HTMLCanvasElement) {
   }
 }
 
-// Keep the WebGL code out of the gallery. Each stage owns its context and
-// draws only the newest frame if a drag or a turn began during loading.
-export function painter(canvas: HTMLCanvasElement) {
+function context(canvas:HTMLCanvasElement){
+  return canvas.getContext('webgl2',{alpha:true,antialias:true,powerPreference:'low-power'})
+}
+export function softwareRenderer(gl: WebGL2RenderingContext) {
+  const info=gl.getExtension('WEBGL_debug_renderer_info')
+  return !!info && /SwiftShader|llvmpipe|software rasterizer/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))
+}
+
+// A WebGL canvas cannot switch to 2D later. Probe once before claiming the
+// actual model canvas. Software drivers can report full WebGL support even
+// when rendering the face atlas directly is considerably faster.
+let accelerated:boolean|undefined
+function useWebgl(){
+  if(accelerated!==undefined)return accelerated
+  const probe=document.createElement('canvas')
+  probe.width=probe.height=1
+  const gl=context(probe)
+  accelerated=!!gl && !softwareRenderer(gl)
+  gl?.getExtension('WEBGL_lose_context')?.loseContext()
+  return accelerated
+}
+
+// Keep WebGL out of the gallery. The first stage can already show a 2D
+// frame while its renderer loads. Later stages reuse the loaded module.
+let makeWebgl:typeof import('./webgl.ts').webgl | undefined
+export function painter(canvas: HTMLCanvasElement, refresh:()=>void) {
   type Painter = ReturnType<typeof fallback>
   let driver: Painter | undefined
-  let pending: Parameters<Painter['draw']> | undefined
   let disposed=false
-  function ready(p: Painter) {
-    driver=p
-    if (pending) p.draw(...pending)
-    pending=undefined
+  function create(){
+    const gl=makeWebgl && context(canvas)
+    return gl && makeWebgl ? makeWebgl(canvas,gl) : fallback(canvas)
   }
-  if (typeof WebGL2RenderingContext==='undefined') ready(fallback(canvas))
-  else import('./webgl.ts').then(({webgl})=>{
-    if (disposed) return
-    const gl=canvas.getContext('webgl2',{alpha:true,antialias:true,powerPreference:'low-power'})
-    ready(gl?webgl(canvas,gl):fallback(canvas))
-  },()=>{
-    if (!disposed) ready(fallback(canvas))
+  if (!useWebgl())driver=fallback(canvas)
+  else if (makeWebgl)driver=create()
+  else import('./webgl.ts').then(module=>{makeWebgl=module.webgl},()=>{}).then(()=>{
+    if(disposed)return
+    driver=create()
+    refresh()
   })
   return {
     get reduced(){return driver?.reduced},
+    get pending(){return !driver},
     draw(parts: Piece[], shot: Shot, j: number, moving:boolean) {
-      if (driver) return driver.draw(parts,shot,j,moving)
-      pending=[parts,shot,j,moving]
+      return driver?.draw(parts,shot,j,moving)
     },
     dispose() {
       disposed=true
-      pending=undefined
       driver?.dispose()
     }
   }

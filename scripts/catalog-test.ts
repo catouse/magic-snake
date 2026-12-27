@@ -11,7 +11,7 @@ import { fixture } from './fixture.ts'
 // The short tests use real animation timing. This longer check advances
 // Playwright's clock across the hold, the motion and the settled frame.
 const s=await fixture('/toys/snake/')
-const browser=await chromium.launch({headless:true})
+const browser=await chromium.launch({headless:true,channel:'chromium'})
 try {
   const context=await browser.newContext({
     viewport:{width:744,height:1133},locale:'zh-CN',isMobile:true,hasTouch:true,deviceScaleFactor:1
@@ -29,14 +29,15 @@ try {
   const page=await context.newPage()
   const tap=async(name:string)=>page.getByRole('button',{name,exact:true}).dispatchEvent('click')
   await page.goto(s.url+'?from=home')
-  await page.getByText('选个造型',{exact:true}).waitFor()
+  await page.getByText('换个造型',{exact:true}).waitFor()
   await page.clock.install({time:new Date('2026-05-01T12:00:00Z')})
   await page.clock.pauseAt(new Date('2026-05-01T12:00:10Z'))
   let steps=0, originals=0, variants=0, rotations=0
   const done=new Set<string>()
+  await tap('全部造型')
   const archive=page.locator('.archive > *')
   for (const original of catalog.filter(m=>m.card)) {
-    if (!await archive.count()) await tap('全部卡片')
+    if (!await archive.count()) await tap('按卡号找')
     const slot=archive.nth(original.card!-1)
     const member=original.id.slice(-1)
     if (member==='a' || member==='b') await slot.locator('button').nth(member==='a'?0:1).dispatchEvent('click')
@@ -55,7 +56,7 @@ try {
       assert.equal(await clue.getAttribute('src'),'./clues/'+original.id.slice(5)+'.webp')
       await clue.evaluate((image:HTMLImageElement)=>image.decode())
       assert.equal(await dialog.locator('.variant-note').innerText(),original.note)
-      assert.equal(await dialog.getByRole('button',{name:'跟着拼'}).count(),1)
+      assert.equal(await dialog.getByRole('button',{name:'实物跟拼'}).count(),1)
       await tap('36 段改编版「'+target.name+'」')
       await tap('对照 '+original.card+' 号原卡')
       variants++
@@ -74,7 +75,7 @@ try {
   for (const m of playable) {
     if (done.size%5===0) await page.setViewportSize(done.size%10 ? {width:1133,height:744} : {width:744,height:1133})
     await tap(m.name+(m.pair?'，双尺':''))
-    await tap('跟着拼')
+    await tap('实物跟拼')
     await tap('摆好啦')
     const count=stepCount(m)
     const sequence=lessonSteps(m)
@@ -137,7 +138,7 @@ try {
   console.log('Completed',done.size,'lessons,',rotations,'camera moves and',steps,'steps. Reopening the saved library.')
   await page.clock.resume()
   await page.reload()
-  await page.getByText('选个造型',{exact:true}).waitFor()
+  await page.getByText('换个造型',{exact:true}).waitFor()
   await tap('闯关')
   const single=playable.filter(m=>!m.pair).length
   assert.equal(await page.locator('.score').textContent(),'已拼好 '+single+' / '+single)

@@ -5,6 +5,9 @@ import { geometry, vertices } from './snake.ts'
 /** Screen right and up in the coordinates of the first piece. */
 export type View = readonly [number, number, number, number, number, number]
 export const START_VIEW: View = [Math.SQRT1_2, Math.SQRT1_2, 0, -Math.SQRT1_2, Math.SQRT1_2, 0]
+// An oblique view shows both the coloured faces and the thickness of the
+// straight ruler at the start of a free challenge.
+export const PLAY_VIEW: View = [.75,.42,-.71,-.56,.82,-.13]
 export function basis(view: View) {
   const right = new V().fromArray(view).normalize()
   const normal = new V().crossVectors(right, new V().fromArray(view, 3)).normalize()

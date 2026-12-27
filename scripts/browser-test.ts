@@ -104,6 +104,7 @@ async function twoFingers(page:Page,gaps:number[],dx=0,dy=0) {
 }
 
 async function checkSquarePreview(page:Page) {
+  await tap(page,'全部造型')
   await tap(page,'正方形')
   await page.getByRole('dialog').getByRole('img',{name:/正方形，拖动旋转/}).waitFor()
   // The square starts with a small tilt. Pitch it in both directions and
@@ -162,7 +163,7 @@ async function checkPause(page:Page) {
 
 async function checkReorientation(page:Page,name:string) {
   await tap(page,'鱼')
-  await tap(page,'跟着拼')
+  await tap(page,'实物跟拼')
   await checkPerspective(page)
   const model=page.locator('.stage canvas').first()
   const overlay=page.locator('.stage canvas[role=img]')
@@ -526,7 +527,7 @@ async function checkPair(page:Page,name:string) {
   await waitForImages(page)
   await picture(page,name+'-pairs')
   await tap(page,'跳楼机，双尺')
-  await tap(page,'跟着拼')
+  await tap(page,'实物跟拼')
   await visible(page,'先把 36 段长尺摆直')
   await tap(page,'循环本步')
   await tap(page,'查看全部步骤')
@@ -555,7 +556,7 @@ async function checkPair(page:Page,name:string) {
   await tap(page,'返回')
   await page.reload()
   await visible(page,'双尺 · 第 7 / 28 步')
-  await page.locator('.resume').tap()
+  await page.locator('.home-actions .secondary').tap()
   await visible(page,'24 段 · 座舱')
   await tap(page,'播放速度')
   assert.equal(await button(page,'0.75×').getAttribute('aria-pressed'),'true')
@@ -613,9 +614,10 @@ async function checkPair(page:Page,name:string) {
   await visible(page,'跳楼机成品')
   await tap(page,'继续拼')
   await tap(page,'返回')
-  await tap(page,'全部卡片')
+  await tap(page,'闯关')
+  await page.locator('.awards button').last().tap()
   await tap(page,'跳楼机，双尺')
-  await tap(page,'看图挑战')
+  await tap(page,'实物挑战')
   await tap(page,'看提示')
   await visible(page,'提示 28 / 28')
   await tap(page,'上一条提示')
@@ -648,6 +650,9 @@ async function run(engine:typeof chromium) {
     const p=await context.newPage()
     await install(p,s.url)
     await waitForImages(p)
+    await picture(p,name+'-showcase')
+    await tap(p,'全部造型')
+    await waitForImages(p)
     assert.equal(await p.locator('.grid > .tile').count(),playable.length)
     const cached=await p.evaluate(async()=> (await (await caches.open((await caches.keys())[0])).keys()).length)
     assert.equal(cached,s.count-1)
@@ -666,9 +671,10 @@ async function run(engine:typeof chromium) {
     await p.close()
     const page=await context.newPage()
     await page.goto(s.url)
-    await visible(page,'选个造型')
+    await visible(page,'换个造型')
     const opening=await page.evaluate(()=>Math.round(performance.now()))
-    await tap(page,'全部卡片')
+    await tap(page,'全部造型')
+    await tap(page,'按卡号找')
     await visible(page,'缺失')
     await waitForImages(page)
     assert.equal(await page.locator('.archive > *').count(),42)
@@ -687,7 +693,7 @@ async function run(engine:typeof chromium) {
     await page.locator('.missing').scrollIntoViewIfNeeded()
     await picture(page,name+'-archive')
     await tap(page,'剑')
-    await button(page,'跟着拼').waitFor()
+    await button(page,'实物跟拼').waitFor()
     await tap(page,'看原卡')
     assert.equal(await page.locator('dialog img.reference').getAttribute('src'),'./cards/2.webp')
     await tap(page,'关闭')
@@ -695,7 +701,7 @@ async function run(engine:typeof chromium) {
     await visible(page,'36 段 + 24 段，按原卡推导')
     await tap(page,'看原卡')
     await waitForImages(page)
-    assert.equal(await button(page,'跟着拼').count(),1)
+    assert.equal(await button(page,'实物跟拼').count(),1)
     for (const viewport of [landscape,{width:375,height:812},portrait]) {
       await page.setViewportSize(viewport)
       assert.ok(await page.locator('dialog').evaluate(d=>d.scrollWidth<=d.clientWidth && d.scrollHeight<=d.clientHeight))
@@ -703,7 +709,7 @@ async function run(engine:typeof chromium) {
     }
     await picture(page,name+'-clue')
     await tap(page,'36 段改编版「双柄泡泡枪」')
-    await button(page,'跟着拼').waitFor()
+    await button(page,'实物跟拼').waitFor()
     await tap(page,'双尺版「泡泡枪」')
     await visible(page,'36 段 + 24 段，按原卡推导')
     await tap(page,'关闭')
@@ -715,13 +721,14 @@ async function run(engine:typeof chromium) {
     assert.equal(await page.locator('dialog img.reference').getAttribute('src'),'./cards/6.webp')
     await picture(page,name+'-compare')
     await tap(page,'看立体图')
-    await button(page,'跟着拼').waitFor()
+    await button(page,'实物跟拼').waitFor()
     await tap(page,'关闭')
     await tap(page,'全部难度')
     await tap(page,'麦克风')
     await tap(page,'看原卡')
     await waitForImages(page)
     await tap(page,'看立体图')
+    await tap(page,'实物跟拼')
     await tap(page,'看图挑战')
     await tap(page,'看提示')
     await tap(page,'下一条提示')
@@ -755,7 +762,7 @@ async function run(engine:typeof chromium) {
     await page.reload()
     await visible(page,'第 23 / 23 步')
     await picture(page,name+'-continue')
-    await page.locator('.resume').tap()
+    await page.locator('.home-actions .secondary').tap()
     await tap(page,'查看全部步骤')
     assert.ok(await page.locator('[aria-current=step]').evaluate(el=>{
       const box=el.parentElement!.getBoundingClientRect(), item=el.getBoundingClientRect()
@@ -769,12 +776,14 @@ async function run(engine:typeof chromium) {
     await tap(page,'我拼好啦')
     await tap(page,'回到图鉴')
     await tap(page,'麦克风，已拼好')
+    await tap(page,'实物跟拼')
     await tap(page,'看图挑战')
     await tap(page,'我拼好啦')
     await tap(page,'回到图鉴')
     await tap(page,'闯关')
     await visible(page,'已拼好 1 / '+playable.filter(m=>!m.pair).length)
-    await tap(page,'继续闯关')
+    await tap(page,'正方形')
+    await tap(page,'实物挑战')
     await visible(page,'看图挑战')
     await tap(page,'我拼好啦')
     await tap(page,'回到图鉴')
@@ -826,7 +835,7 @@ async function run(engine:typeof chromium) {
     await visible(page,'生成 1 步教程，已省去 2 步重复尝试')
     await page.getByRole('textbox').fill('小转弯')
     await tap(page,'保存')
-    await tap(page,'跟着拼')
+    await tap(page,'实物跟拼')
     await tap(page,'摆好啦')
     await visible(page,'第 1 / 1 步')
     await tap(page,'返回')
@@ -950,7 +959,8 @@ async function testUpgrade(page:Page,state:{update:boolean,broken:boolean,unavai
   assert.equal(await page.locator('.update-notice').count(),0)
   await page.reload()
   await visible(page,'小转弯')
-  await tap(page,'全部卡片')
+  await tap(page,'全部造型')
+  await tap(page,'按卡号找')
   await waitForImages(page)
   await tap(page,'本机与备份')
   await visible(page,offlineReady)
@@ -987,8 +997,7 @@ async function testImmediateUpdate(context:BrowserContext) {
   try {
     await install(home,s.url)
     await install(other,s.url)
-    await tap(other,'鱼')
-    await tap(other,'跟着拼')
+    await tap(other,'实物跟拼')
     await tap(other,'摆好啦')
     await visible(other,'对好角度，点「继续」')
     const pose=()=>other.locator('.stage canvas[role=img]').evaluate((c:HTMLCanvasElement)=>c.toDataURL())
@@ -1014,7 +1023,7 @@ async function testImmediateUpdate(context:BrowserContext) {
     assert.ok(await home.evaluate(async()=>!!(await navigator.serviceWorker.ready).waiting))
     s.state.broken=false
     await Promise.all([home.waitForEvent('domcontentloaded'),tap(home,'立即更新')])
-    await home.locator('.resume').waitFor()
+    await home.locator('.home-actions .secondary small').waitFor()
     assert.equal(await home.locator('.update-notice').count(),0)
     assert.equal(await home.evaluate(async()=>!!(await navigator.serviceWorker.ready).waiting),false)
     assert.equal(await pose(),before,'updating a different window must not move the toy')
@@ -1028,7 +1037,7 @@ async function testImmediateUpdate(context:BrowserContext) {
     await editor.getByRole('dialog').getByRole('heading',{name:'更新前的小转弯'}).waitFor()
     s.close()
     await Promise.all([other.waitForEvent('domcontentloaded'),tap(other,'立即更新')])
-    await other.locator('.resume').waitFor()
+    await other.locator('.home-actions .secondary small').waitFor()
     assert.equal(await other.locator('.update-notice').count(),0)
     await tap(other,'创作')
     await button(other,'更新前的小转弯').waitFor()
@@ -1069,7 +1078,7 @@ async function testBrokenInstall() {
     await page.setViewportSize({width:768,height:1024})
     await checkSquarePreview(page)
     await tap(page,'鱼')
-    await tap(page,'跟着拼')
+    await tap(page,'实物跟拼')
     await tap(page,'摆好啦')
     await fit(page)
     await page.waitForFunction(()=>{
@@ -1100,7 +1109,29 @@ async function testBrokenInstall() {
     await page.setViewportSize({width:844,height:390})
     await fit(page)
     await picture(page,'fallback-narrow')
-    console.log('Canvas 2D fallback, 768×1024, small viewports and seam counting passed')
+    await tap(page,'返回')
+    await tap(page,'百变魔尺首页')
+    await tap(page,'屏幕上拼')
+    await tap(page,'展开选缝')
+    await tap(page,'第 5 道缝')
+    await visible(page,'转两格，就是半圈')
+    // A fallback must still distinguish both sides of the working joint.
+    const pigments=await page.locator('.board canvas').first().evaluate((c:HTMLCanvasElement)=>{
+      const data=c.getContext('2d')!.getImageData(0,0,c.width,c.height).data
+      let purple=0,green=0
+      for(let i=0;i<data.length;i+=4){
+        if(data[i+3]<150)continue
+        const r=data[i],g=data[i+1],b=data[i+2]
+        if(b>r+25 && r>g+25)purple++
+        if(g>r+35 && g>b+12)green++
+      }
+      return {purple,green}
+    })
+    assert.ok(pigments.purple>300 && pigments.green>300,JSON.stringify(pigments))
+    await picture(page,'fallback-arrows')
+    await tap(page,'右转一格')
+    await visible(page,'再往同一边转一格')
+    console.log('Canvas 2D fallback, small viewports, seam counting, grip colours and turning passed')
   } finally {await browser.close();s.close()}
 }
 

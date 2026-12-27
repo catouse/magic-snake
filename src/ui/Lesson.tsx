@@ -58,15 +58,15 @@ function Steps({ model, sequence, step, select, close }: {
   </Dialog>
 }
 
-function guideText(pose:Pose,j:number,previous?:number) {
+export function guideText(pose:Pose,j:number,previous?:number) {
   const {start,distance,direction}=locate(j,previous,pose)
   if (!distance) return '还是这道缝'
   if (start===0 || start===pose.length+1) return '从'+(start?'绿':'深蓝')+'头数第 '+distance+' 道缝'
   return (start===previous?'从上次那道缝':'从圆点处')+'往'+(direction>0?'绿':'蓝')+'头数 '+distance+' 道'
 }
 
-function CountSeams({pose,joint,previous,close,replay}:{
-  pose:Pose, joint:number, previous?:number, close:()=>void, replay:()=>void
+export function CountSeams({pose,joint,previous,close,replay,choose}:{
+  pose:Pose, joint:number, previous?:number, close:()=>void, replay:()=>void, choose?:()=>void
 }) {
   const {start,distance,direction}=locate(joint,previous,pose)
   const anchor=start>0 && start<=pose.length ? start : undefined
@@ -96,7 +96,8 @@ function CountSeams({pose,joint,previous,close,replay}:{
       <button class="secondary" onClick={()=>{if(done)setNumber(1);setPaused(!done && !paused)}}>
         {done?<><RotateCcw/>再数一次</>:paused?<><Play/>接着数</>:<><Pause/>暂停</>}
       </button>
-      <button class="primary" onClick={replay}><Play/>看怎么转</button>
+      {choose && done ? <button class="primary" onClick={choose}><Check/>选这道缝</button> :
+        <button class="primary" onClick={replay}><Play/>看怎么转</button>}
     </div>
   </Dialog>
 }

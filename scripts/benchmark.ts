@@ -2,9 +2,11 @@ import { strict as assert } from 'node:assert'
 import { chromium, webkit } from 'playwright'
 import { fixture } from './fixture.ts'
 
-// A 30 s orbit in the real lesson view. Count the overlay repaints as well
+// A 30 s orbit in a real activity. Count the overlay repaints as well
 // as frame intervals, so a fast but frozen canvas cannot pass the check.
 const paired=process.argv.includes('--pair')
+const screen=process.argv.includes('--screen')
+assert.ok(!(paired && screen),'choose one activity per run')
 for (const profile of ['webkit','chromium','headless-shell']) {
   const engine=profile==='webkit'?webkit:chromium
   const s=await fixture()
@@ -24,16 +26,31 @@ for (const profile of ['webkit','chromium','headless-shell']) {
     const launches:number[]=[]
     for (let i=0;i<3;i++) {
       await page.reload()
-      await page.getByText('选个造型',{exact:true}).waitFor()
+      await page.getByText('换个造型',{exact:true}).waitFor()
       launches.push(await page.evaluate(()=>Math.round(performance.now())))
     }
-    await tap(paired?'挖掘机，双尺':'恐龙')
-    await tap('跟着拼')
-    await tap('查看全部步骤')
-    await tap(paired?'两把合起来':'第 16 步')
-    if (!paired) await tap('继续')
-    await page.locator('.start-stage.orienting').waitFor({state:'detached'})
-    await page.waitForTimeout(paired?3600:3000)
+    if(screen){
+      // Fish step 2 has the acrylic close-up, grip guide and two moving
+      // HTML buttons. Dragging over those buttons must not fold the toy.
+      await tap('屏幕上拼')
+      await tap('展开选缝')
+      await tap('第 5 道缝')
+      await tap('右转一格')
+      await page.getByText('再往同一边转一格',{exact:true}).waitFor()
+      await tap('右转一格')
+      await tap('展开选缝')
+      await tap('第 11 道缝')
+      await page.getByText('转两格，就是半圈',{exact:true}).waitFor()
+    }else{
+      await tap('全部造型')
+      await tap(paired?'挖掘机，双尺':'恐龙')
+      await tap('实物跟拼')
+      await tap('查看全部步骤')
+      await tap(paired?'两把合起来':'第 16 步')
+      if (!paired) await tap('继续')
+      await page.locator('.start-stage.orienting').waitFor({state:'detached'})
+      await page.waitForTimeout(paired?3600:3000)
+    }
     const canvas=page.locator('.stage canvas[role=img]')
     const box=(await canvas.boundingBox())!
     const x=box.x+box.width/2, y=box.y+box.height/2
@@ -96,10 +113,11 @@ for (const profile of ['webkit','chromium','headless-shell']) {
     console.log(JSON.stringify({profile,browser:browser.version(),bytes:s.size,firstLoad:s.state.bytes,requests:s.state.requests,launches,...stats,...rest}))
     assert.equal(stats.draws,stats.frames+1,'paint exactly once per gesture frame, including the first')
     assert.equal(rest.idle,0,'stationary model must stop drawing')
-    await page.getByText(paired?'第 40 / 40 步':'第 16 / 25 步',{exact:true}).waitFor()
+    await page.getByText(screen?'第 2 / 5 步':paired?'第 40 / 40 步':'第 16 / 25 步',{exact:true}).waitFor()
+    if(screen)await page.getByText('转两格，就是半圈',{exact:true}).waitFor()
     if (process.env.SCREENSHOTS) {
       await tap('回正')
-      await page.screenshot({path:process.env.SCREENSHOTS+'/'+profile+(paired?'-pair':'')+'-orbit.png',scale:'css'})
+      await page.screenshot({path:process.env.SCREENSHOTS+'/'+profile+(screen?'-screen':paired?'-pair':'')+'-orbit.png',scale:'css'})
     }
   } finally {await browser.close();s.close()}
 }

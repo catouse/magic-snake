@@ -9,6 +9,14 @@ export function gripPoint(parts: Piece[], j: number) {
   return pivot.addScaledVector(axis, -.68).addScaledVector(parts[j - 1].enter, -.44)
 }
 
+// Include the landmark, the counting path, and two or more neighbours
+// beyond the goal so the end of the close-up doesn't reveal the answer.
+export function countRange(ref:ReturnType<typeof locate>,size:number):[number,number] {
+  const span=Math.max(8,ref.distance+2)
+  return [Math.max(0,ref.start-(ref.direction>0?1:span)),
+    Math.min(size,ref.start+(ref.direction>0?span:1))]
+}
+
 // Test the sight line to an annotation against the actual triangular prisms.
 // Ignore the two pieces joined by this seam and allow for the rounded rim.
 export function obscured(parts: Piece[], j: number, point: V, eye: V) {

@@ -1,12 +1,12 @@
 import { useMemo, useRef, useState } from 'preact/hooks'
-import { ArrowLeft, ChevronLeft, ChevronRight, Plus, Redo2, RotateCcw, RotateCw, Save, Undo2 } from 'lucide-preact'
+import { ArrowLeft, ChevronLeft, ChevronRight, Plus, Redo2, Save, Undo2 } from 'lucide-preact'
 import { collision, simplify } from '../model/collision.ts'
-import { colorName, frames, geometry } from '../model/snake.ts'
+import { colorName, frames } from '../model/snake.ts'
 import type { Move, Turn } from '../model/snake.ts'
 import type { View } from '../model/view.ts'
 import type { Library, Work } from '../storage.ts'
 import { personal } from '../storage.ts'
-import { basis, bestView, START_VIEW } from '../model/view.ts'
+import { bestView } from '../model/view.ts'
 import { Stage } from '../view/Stage.tsx'
 import { CanvasArt, Dialog, Locator, PieceName, Tile } from './Common.tsx'
 import type { Choose } from './Common.tsx'
@@ -28,6 +28,7 @@ export function Editor({ back, save, number }: EditorProps) {
   const [joint,setJoint]=useState(18)
   const [reset,setReset]=useState(0)
   const [active,setActive]=useState<Move>()
+  const [contact,setContact]=useState<[number,number]>()
   const [problem,setProblem]=useState('')
   const [confirm,setConfirm]=useState<'leave'|'restart'|null>(null)
   const [result,setResult]=useState<Work>()
@@ -37,24 +38,25 @@ export function Editor({ back, save, number }: EditorProps) {
   const current=poses[cursor]
   const busy=!!active
   const start=useRef(current)
+  function clearWarning(){
+    setProblem('');setContact(undefined)
+  }
   function pick(j:number){
-    if (!busy) { setJoint(j);setProblem('') }
+    if (!busy) { setJoint(j);clearWarning() }
   }
   function animate(m: Move){
     start.current=current
     setActive(m)
     setJoint(m[0])
-    setProblem('')
+    clearWarning()
   }
   function turn(d: Turn){
     if (busy) return
-    // Looking at the back of a hinge reverses its apparent clockwise turn.
-    const eye=basis(chosenView.current??START_VIEW).normal
-    const reverse=geometry(current)[joint].enter.dot(eye)<-1e-6
-    const m: Move = [joint,reverse ? -d as Turn : d]
+    const m: Move = [joint,d]
     const blocked=collision(current,m)
     if(blocked){
       const [a,b]=blocked
+      setContact(blocked)
       setProblem('会碰到'+colorName(a-1)+'色和'+colorName(b-1)+'色的部分，换个方向试试')
       return
     }
@@ -83,7 +85,7 @@ export function Editor({ back, save, number }: EditorProps) {
     setResult({ id, name, moves:short, view:chosenView.current??bestView(current) })
   }
   function restart(){
-    setMoves([]);setCursor(0);setActive(undefined);setJoint(18);setProblem('')
+    setMoves([]);setCursor(0);setActive(undefined);setJoint(18);clearWarning()
     setReset(n=>n+1)
     chosenView.current=undefined;setConfirm(null)
   }
@@ -96,8 +98,8 @@ export function Editor({ back, save, number }: EditorProps) {
       <button class="tool" onClick={redo} disabled={cursor===moves.length||busy}><Redo2/>重做</button>
       <button class="tool" onClick={()=>setConfirm('restart')} disabled={!moves.length||busy}>重来</button>
     </header>
-    <Stage key={reset} pose={active?start.current:current} move={active} selected={joint} editor
-      onFinish={()=>setActive(undefined)} onPick={pick} onView={v=>chosenView.current=v}
+    <Stage key={reset} pose={active?start.current:current} move={active} selected={joint} editor blocked={contact}
+      onFinish={()=>setActive(undefined)} onPick={pick} onTurn={turn} onView={v=>chosenView.current=v}
       label="自由创作，点接缝选择转动的位置"/>
     <div class="edit-controls">
       <div class={'notice'+(problem?' problem':'')} aria-live="polite">
@@ -110,8 +112,6 @@ export function Editor({ back, save, number }: EditorProps) {
       </div>
     </div>
     <footer class="playbar">
-      <button class="secondary" disabled={busy} onClick={()=>turn(1)}><RotateCcw/>左转一格</button>
-      <button class="secondary" disabled={busy} onClick={()=>turn(-1)}><RotateCw/>右转一格</button>
       <button class="primary" disabled={!cursor||busy} onClick={prepare}><Save/>保存作品</button>
     </footer>
     {result && <Dialog onClose={()=>setResult(undefined)} label="保存作品" className="save">

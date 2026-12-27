@@ -32,10 +32,13 @@ export function shortView(pair: Pair, view: View): View {
 export function shape(pose: Pose, pair?: Pair): Piece[] {
   const parts = geometry(pose)
   if (!pair) return parts
+  return combine(parts,geometry(frames(pair.moves,SHORT_COUNT).at(-1)!),pair)
+}
+
+export function combine(parts:Piece[],short:Piece[],pair:Pair):Piece[] {
   const [x,y,z] = basis(pair)
   const rotate = (p: V) => x.clone().multiplyScalar(p.x).addScaledVector(y,p.y).addScaledVector(z,p.z)
   const origin = new V(...pair.origin)
-  const short = geometry(frames(pair.moves,SHORT_COUNT).at(-1)!)
   return parts.concat(short.map(({center,enter,leave}) => ({
     center: rotate(center).add(origin), enter: rotate(enter), leave: rotate(leave)
   })))

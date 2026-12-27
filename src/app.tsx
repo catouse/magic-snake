@@ -1,18 +1,24 @@
 import { render } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { BookOpen, Boxes, Settings2, Trophy } from 'lucide-preact'
+import { BookOpen, Blocks, Settings as Gear, Trophy } from 'lucide-preact'
 import type { Model } from './data/catalog.ts'
-import { complete, emptyLibrary, find, personal, readLibrary, saveProgress, writeLibrary } from './storage.ts'
-import type { Library, Progress, Work } from './storage.ts'
+import { playable } from './data/catalog.ts'
+import type { Piece } from './model/snake.ts'
+import { complete, emptyLibrary, find, isScreen, personal, readLibrary, saveProgress, writeLibrary } from './storage.ts'
+import type { Library, Session, Work } from './storage.ts'
 import { activateUpdate, prepareOffline, updateReady } from './offline.ts'
 import { Archive, Gallery, Preview, Quest, Success } from './ui/Gallery.tsx'
 import { Lesson } from './ui/Lesson.tsx'
+import { ScreenPlay } from './ui/ScreenPlay.tsx'
+import { Home } from './ui/Home.tsx'
 import { Editor, Studio } from './ui/Studio.tsx'
 import { Settings } from './ui/Settings.tsx'
 import './style.css'
+import './home.css'
+import './screen.css'
 
-const tabs = [['gallery','图鉴',BookOpen],['quest','闯关',Trophy],['studio','创作',Boxes]] as const
-type Page = typeof tabs[number][0] | 'archive'
+const tabs = [['gallery','图鉴',BookOpen],['quest','闯关',Trophy],['studio','创作',Blocks]] as const
+type Page = typeof tabs[number][0] | 'archive' | 'home'
 
 function UpdateNotice({saved}:{saved?:Promise<void>}) {
   const [state,setState]=useState<'ready'|'busy'|'failed'>('ready')
@@ -36,12 +42,13 @@ function UpdateNotice({saved}:{saved?:Promise<void>}) {
 
 function App() {
   const [library,setLibrary]=useState<Library>()
-  const [page,setPage]=useState<Page>('gallery')
+  const [page,setPage]=useState<Page>('home')
+  const [featured,setFeatured]=useState<string>()
   const [dialog,setDialog]=useState<Model>()
   const [settings,setSettings]=useState(false)
   const [editing,setEditing]=useState(false)
-  const [lesson,setLesson]=useState<Progress>()
-  const [won,setWon]=useState<Model>()
+  const [lesson,setLesson]=useState<Session>()
+  const [won,setWon]=useState<{model:Model,pieces?:Piece[],challenge:boolean}>()
   const [warning,setWarning]=useState('')
   const [offline,setOffline]=useState('正在准备离线资源…')
   const [unreadable,setUnreadable]=useState(false)
@@ -64,8 +71,9 @@ function App() {
   function navigate(tab: Page){
     setPage(tab);window.scrollTo(0,0)
   }
-  function start(p:Progress){
+  function start(p:Session){
     setDialog(undefined)
+    setFeatured(p.id)
     setLesson(p)
     update(saveProgress(library!,p))
   }
@@ -76,33 +84,37 @@ function App() {
   }
   const handlers={library,choose:setDialog,resume:start}
   const current=lesson&&find(library,lesson.id)
+  const favorite=find(library,featured??library.progress[0]?.id)??playable[0]
+  function finish(pieces?:Piece[]){
+    if(!lesson || !current)return
+    update(complete(library!,current.id,lesson.mode))
+    setLesson(undefined)
+    setWon({model:current,pieces,challenge:lesson.mode==='challenge'||lesson.mode==='guess'})
+  }
+  function back(){setLesson(undefined)}
   return <>
     {warning && <button class="warning" onClick={()=>setSettings(true)}>{warning}</button>}
-    {lesson && current ?
-      <Lesson key={current.id} model={current} progress={lesson} change={start}
-        back={()=>setLesson(undefined)}
-        finish={()=>{
-          update(complete(library,current.id))
-          setLesson(undefined)
-          setWon(current)
-        }} />
+    {lesson && current ? isScreen(lesson) ?
+      <ScreenPlay key={current.id} model={current} progress={lesson} change={start} back={back} finish={finish}/> :
+      <Lesson key={current.id} model={current} progress={lesson} change={start} back={back} finish={()=>finish()} />
       :editing ? <Editor back={()=>setEditing(false)} save={store} number={library.works.length+1}/> :
       <>
         <header class="site-header">
           <div class="header-inner">
-            <button class="brand" onClick={()=>navigate('gallery')} aria-label="百变魔尺首页">
+            <button class="brand" onClick={()=>navigate('home')} aria-label="百变魔尺首页">
               <img src="./mark.svg" alt=""/>百变魔尺
             </button>
             <nav aria-label="主导航">
-              {tabs.map(([id,name,Icon])=><button key={id} aria-current={page===id||id==='gallery'&&page==='archive'?'page':undefined} onClick={()=>navigate(id)}>
+              {tabs.map(([id,name,Icon])=><button key={id} aria-current={page===id||id==='gallery'&&(page==='archive'||page==='home')?'page':undefined} onClick={()=>navigate(id)}>
                 <Icon/>{name}
               </button>)}
             </nav>
-            <button class="circle settings-button" onClick={()=>setSettings(true)} aria-label="本机与备份"><Settings2/></button>
+            <button class="circle settings-button" onClick={()=>setSettings(true)} aria-label="本机与备份"><Gear/></button>
           </div>
         </header>
-        {page==='gallery' && offline===updateReady && !warning && <UpdateNotice saved={saving.current}/>}
-        {page==='gallery' && <Gallery {...handlers} archive={()=>navigate('archive')}/>}
+        {(page==='home'||page==='gallery') && offline===updateReady && !warning && <UpdateNotice saved={saving.current}/>}
+        {page==='home' && <Home {...handlers} model={favorite} select={m=>setFeatured(m.id)} gallery={()=>navigate('gallery')}/>}
+        {page==='gallery' && <Gallery {...handlers} archive={()=>navigate('archive')} back={()=>navigate('home')}/>}
         {page==='archive' && <Archive library={library} choose={setDialog} back={()=>navigate('gallery')}/>}
         {page==='quest' && <Quest {...handlers}/>}
         {page==='studio' && <Studio library={library} choose={setDialog} create={()=>setEditing(true)}/>}
@@ -111,11 +123,15 @@ function App() {
       replace={async l=>{
         await writeLibrary(l)
         saving.current=undefined
-        setLibrary(l);setWarning('');setUnreadable(false);setLesson(undefined)
+        setLibrary(l);setWarning('');setUnreadable(false);setLesson(undefined);setFeatured(undefined)
       }}/>}
-    {dialog && <Preview key={dialog.id} model={dialog} {...handlers} close={()=>setDialog(undefined)}/>}
-    {won && <Success model={won} library={library} home={()=>{setWon(undefined);navigate('gallery')}}
-      again={m=>{setWon(undefined);setDialog(m)}}/>}
+    {dialog && <Preview key={dialog.id} model={dialog} {...handlers} challenge={page==='quest'} close={()=>setDialog(undefined)}/>}
+    {won && <Success {...won} library={library} home={()=>{setWon(undefined);navigate(won.pieces?'home':'gallery')}}
+      again={m=>{
+        if(won.challenge)navigate('quest')
+        else if(page==='quest')navigate('gallery')
+        setWon(undefined);setDialog(m)
+      }}/>}
   </>
 }
 

@@ -1,6 +1,8 @@
 import { catalog, stepCount } from './data/catalog.ts'
 import type { Model } from './data/catalog.ts'
 import { replay } from './model/collision.ts'
+import { validScreen } from './model/play.ts'
+import type { ScreenProgress } from './model/play.ts'
 import type { Move } from './model/snake.ts'
 import type { View } from './model/view.ts'
 
@@ -11,7 +13,8 @@ export interface Work {
   view: View
 }
 export type Progress = { id: string, step: number, mode: 'learn' | 'guess' }
-export type Library = { works: Work[], progress: Progress[], completed: string[] }
+export type Session = Progress | ScreenProgress
+export type Library = { works: Work[], progress: Session[], completed: string[] }
 
 export const emptyLibrary = (): Library => ({ works: [], progress: [], completed: [] })
 export function personal(w: Work): Model {
@@ -25,19 +28,29 @@ export function find(library: Library, id: string) {
   return w ? personal(w) : undefined
 }
 
-export function saveProgress(library: Library, p: Progress): Library {
-  return { ...library, progress: [p, ...library.progress.filter(item=>item.id!==p.id)] }
+export function isScreen(p:Session):p is ScreenProgress {
+  return p.mode==='practice' || p.mode==='challenge'
 }
 
-export function complete(library: Library, id: string): Library {
+// Physical practice and picture challenges share the same tutorial bookmark.
+// Free screen play must survive opening the guided route to the same shape.
+function sameSlot(item:Session, id:string, mode:Session['mode']){
+  return item.id===id && (mode==='learn' || mode==='guess' ? !isScreen(item) : item.mode===mode)
+}
+
+export function saveProgress(library: Library, p: Session): Library {
+  return { ...library, progress: [p, ...library.progress.filter(item=>!sameSlot(item,p.id,p.mode))] }
+}
+
+export function complete(library: Library, id: string, mode:Session['mode']='learn'): Library {
   return {
-    ...library, progress: library.progress.filter(item=>item.id!==id),
+    ...library, progress: library.progress.filter(item=>!sameSlot(item,id,mode)),
     completed: library.completed.includes(id) ? library.completed : [...library.completed,id]
   }
 }
 
 export function backup(library: Library) {
-  return JSON.stringify({ format: 'magic-snake-36', version: 1, ...library }, null, 2)
+  return JSON.stringify({ format: 'magic-snake-36', version: 2, ...library }, null, 2)
 }
 
 function isMove(m: unknown): m is Move {
@@ -53,7 +66,7 @@ export function restore(text: string): Library {
   const invalid = Error('备份内容不完整或版本不支持，原来的记录已保留。')
   let data
   try { data=JSON.parse(text) } catch { throw invalid }
-  if (data?.format!=='magic-snake-36' || data.version!==1 ||
+  if (data?.format!=='magic-snake-36' || ![1,2].includes(data.version) ||
       !Array.isArray(data.works) || !Array.isArray(data.completed) || !Array.isArray(data.progress)) throw invalid
   const result = emptyLibrary()
   const ids = new Set<string>()
@@ -71,9 +84,15 @@ export function restore(text: string): Library {
   }
   for (const p of data.progress) {
     const model=find(result,p?.id)
-    if (!model?.moves.length || !Number.isInteger(p.step) || p.step<0 || p.step>stepCount(model) ||
-      !['learn','guess'].includes(p.mode) || result.progress.some(old=>old.id===p.id)) throw invalid
-    result.progress.push({ id:p.id, mode:p.mode, step:p.step })
+    if (!model?.moves.length || result.progress.some(old=>sameSlot(old,p.id,p.mode))) throw invalid
+    if(isScreen(p)){
+      if(data.version!==2 || !validScreen(model,p)) throw invalid
+      result.progress.push({ id:p.id, mode:p.mode, turns:p.turns, ...(p.short && {short:p.short}) })
+    } else {
+      if(!Number.isInteger(p.step) || p.step<0 || p.step>stepCount(model) ||
+        !['learn','guess'].includes(p.mode)) throw invalid
+      result.progress.push({ id:p.id, mode:p.mode, step:p.step })
+    }
   }
   return result
 }

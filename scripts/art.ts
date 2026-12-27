@@ -35,7 +35,7 @@ function clue(p:Piece[],view:View) {
 await mkdir('public/shapes',{recursive:true})
 for (const size of [180,192,512]) {
   const logo=await sharp('public/mark.svg',{density:960}).resize(Math.round(size*.71)).png().toBuffer()
-  await sharp({ create: { width:size, height:size, channels:3, background:'#fcfbf7' } })
+  await sharp({ create: { width:size, height:size, channels:3, background:'#fff9f1' } })
     .composite([{input:logo,gravity:'center'}]).png()
     .toFile('public/'+(size===180?'apple-touch-icon':'icon-'+size)+'.png')
 }
@@ -65,7 +65,11 @@ try {
   await png(await page.evaluate(()=>studio.texture())).webp({quality:96,alphaQuality:100}).toFile('public/plastic.webp')
   for (const m of playable) {
     const data=await page.evaluate(id=>studio.thumbnail(id),m.id)
-    await png(data).resize(640,560,{fit:'inside'}).webp({quality:85,alphaQuality:95,effort:5}).toFile('public/shapes/'+m.id+'.webp')
+    const featured=m.id==='card-1'
+    const width=featured?960:640
+    await png(data).resize(width,width,{fit:'inside'}).webp({
+      quality:featured?94:88,alphaQuality:98,effort:5,smartSubsample:true
+    }).toFile('public/shapes/'+m.id+'.webp')
     if (m.pair) {
       const pieces=shape(frames(m.moves).at(-1)!,m.pair)
       await sharp(clue(pieces,m.view)).resize(480,420,{fit:'inside'}).webp({quality:92,alphaQuality:95}).toFile('public/clues/'+m.card+'.webp')
