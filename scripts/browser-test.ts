@@ -87,6 +87,21 @@ async function dragStage(page:Page,dx:number,dy:number) {
   await page.mouse.up()
 }
 
+// Feed real two-contact gestures to Chromium. A fixed gap is a pure pan.
+async function twoFingers(page:Page,gaps:number[],dx=0,dy=0) {
+  const box=(await page.locator('.stage canvas[role=img]').boundingBox())!
+  const input=await page.context().newCDPSession(page)
+  try {
+    for (const [i,gap] of gaps.entries()) {
+      const t=i/(gaps.length-1)
+      const x=box.x+box.width/2+dx*t, y=box.y+box.height/2+dy*t
+      await input.send('Input.dispatchTouchEvent',{type:i?'touchMove':'touchStart',
+        touchPoints:[{id:1,x:x-gap,y},{id:2,x:x+gap,y}]})
+    }
+    await input.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+  } finally {await input.detach()}
+}
+
 async function checkSquarePreview(page:Page) {
   await tap(page,'正方形')
   await page.getByRole('dialog').getByRole('img',{name:/正方形，拖动旋转/}).waitFor()
@@ -131,6 +146,8 @@ async function checkReorientation(page:Page,name:string) {
   // Read the path before it is stroked, independently of moving arrows.
   await overlay.evaluate((c:HTMLCanvasElement)=>{
     const ctx=c.getContext('2d')!
+    const clear=ctx.clearRect.bind(ctx)
+    ctx.clearRect=(...args)=>{delete c.dataset.seam;clear(...args)}
     const move=ctx.moveTo.bind(ctx),line=ctx.lineTo.bind(ctx),close=ctx.closePath.bind(ctx)
     let points:number[]=[]
     ctx.moveTo=(x,y)=>{points=[x,y];move(x,y)}
@@ -141,6 +158,14 @@ async function checkReorientation(page:Page,name:string) {
     }
   })
   const seam=()=>overlay.getAttribute('data-seam')
+  const pan=async(dx:number,dy:number)=>{
+    const before:number[]=JSON.parse((await seam())!)
+    await twoFingers(page,[60,60,60,60,60],dx,dy)
+    const after:number[]=JSON.parse((await seam())!)
+    assert.equal(after.length,8)
+    assert.ok(after.every((v,i)=>Math.abs(v-before[i]-(i%2?dy:dx))<.01),
+      'each corner follows the fingers without rotating or changing magnification')
+  }
   const marked=()=>overlay.evaluate((c:HTMLCanvasElement)=>
     c.getContext('2d')!.getImageData(0,0,c.width,c.height).data.some(v=>v>0))
   const turning=()=>page.getByText('先转整把魔尺',{exact:true}).isVisible()
@@ -165,6 +190,19 @@ async function checkReorientation(page:Page,name:string) {
   await click('看近点')
   const close=await seam()
   assert.notEqual(close,original)
+  if(name==='chromium'){
+    await twoFingers(page,[40,40,40],455,-180)
+    const pos:number[]=JSON.parse((await seam())!)
+    assert.ok(await overlay.evaluate((c,p)=>{
+      const r=c.getBoundingClientRect()
+      return document.elementFromPoint(r.x+(p[0]+p[4])/2,r.y+(p[1]+p[5])/2)===c
+    },pos),'the working seam must stay clear of the view controls')
+    await click('看全尺')
+    await click('看近点')
+    assert.equal(await seam(),close)
+    await twoFingers(page,[25,70,100,115])
+    await pan(-64,48) // at the 4× zoom limit
+  }
   await click('看全尺')
   assert.equal(await seam(),original)
   await dragStage(page,52,34)
@@ -184,6 +222,7 @@ async function checkReorientation(page:Page,name:string) {
   await click('看近点')
   await dragStage(page,44,-26)
   await overlay.dispatchEvent('wheel',{deltaY:135,cancelable:true})
+  if(name==='chromium') await pan(76,-52)
   const chosen=await seam()
   assert.notEqual(chosen,close)
   await click('继续')
@@ -261,24 +300,23 @@ async function checkReorientation(page:Page,name:string) {
   assert.ok(await waiting())
   await dragStage(page,46,32)
   const turned=await seam()
-  if(name==='chromium'){
-    const input=await page.context().newCDPSession(page)
-    const box=(await overlay.boundingBox())!
-    const x=box.x+box.width/2,y=box.y+box.height/2
-    const fingers=(gap:number)=>[{id:1,x:x-gap,y},{id:2,x:x+gap,y}]
-    await input.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:fingers(60)})
-    for(const gap of [70,80,90,84]) {
-      await input.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:fingers(gap)})
-    }
-    await input.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
-    await input.detach()
-  } else await overlay.dispatchEvent('wheel',{deltaY:-170,cancelable:true})
+  if(name==='chromium') await twoFingers(page,[60,70,80,90,84])
+  else await overlay.dispatchEvent('wheel',{deltaY:-170,cancelable:true})
+  assert.notEqual(await seam(),turned,'pinch or wheel changes the scale')
+  if(name==='chromium') {
+    await pan(-172,32)
+    await pan(28,-16)
+    const centred=await seam()
+    await click('这步拼完')
+    await click('继续拼')
+    assert.equal(await seam(),centred)
+  }
   const custom=await seam()
-  assert.ok(custom!==turned && await waiting(),'pinch or wheel to zoom without resuming')
+  assert.ok(custom && await waiting(),'zoom and pan without resuming')
   await picture(page,name+'-chosen')
   await click('继续')
   await advance(1220)
-  assert.equal(await seam(),custom,'retain whole-ruler rotation and zoom')
+  assert.equal(await seam(),custom,'retain rotation, zoom and pan')
   await picture(page,name+'-chosen-fold')
   await advance(2000)
   assert.equal(await seam(),custom)

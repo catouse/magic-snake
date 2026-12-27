@@ -59,7 +59,7 @@ export function reorient(from:Shot, target:View, points:Vector3[], continuous:bo
   const alignedBounds=framing(points,target,distance)
   const {center}=framing(points,from.view,distance)
   const offset=center.distanceTo(from.origin)*from.scale
-  const pullBack=continuous && (offset>1 || Math.abs(from.scale-fit(from))>.001) ? 420 : 0
+  const pullBack=continuous && (from.pan || offset>1 || Math.abs(from.scale-fit(from))>.001) ? 420 : 0
   const turn=550+Math.round(Math.abs(path.arc)/Math.PI*1350)
   const aligned=pullBack+turn
   const approach=aligned+180
@@ -76,7 +76,12 @@ export function reorient(from:Shot, target:View, points:Vector3[], continuous:bo
     const settle=ease(Math.max(0,(t-.7)/.3))
     const scale=stop ? wide : wide+(final-wide)*settle
     const full={...dest,view,distance,origin:b.center,scale:Math.min(scale,fit(dest,b.width,b.height))*magnification}
-    if (ms<pullBack) return zoom(from,full,ease(ms/pullBack))
+    if (ms<pullBack) {
+      const t=ease(ms/pullBack)
+      const shot=zoom(from,full,t)
+      if (from.pan) shot.pan={x:from.pan.x*(1-t),y:from.pan.y*(1-t)}
+      return shot
+    }
     // Leave room for the moving tail before stopping, never after Continue.
     if (stop && settle>0) return zoom(full,{...dest,view},settle)
     if (ms>approach) return zoom(full,dest,ease((ms-approach)/(duration-approach)))

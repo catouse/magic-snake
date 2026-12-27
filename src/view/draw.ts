@@ -13,18 +13,20 @@ export interface Shot {
   scale: number
   width: number
   height: number
+  pan?: {x:number,y:number}
 }
 
 export function projection(shot: Shot) {
   const b = basis(shot.view)
   const { scale, origin, distance, width, height } = shot
+  const cx=width/2+(shot.pan?.x??0), cy=height/2+(shot.pan?.y??0)
   const eye=Number.isFinite(distance) ? origin.clone().addScaledVector(b.normal,distance) : undefined
   const delta=new V()
   const project = (p: V) => {
     delta.subVectors(p,origin)
     const z=delta.dot(b.normal)
     const k=scale/(1-z/distance)
-    return new V(width/2+delta.dot(b.right)*k, height/2-delta.dot(b.up)*k, z)
+    return new V(cx+delta.dot(b.right)*k, cy-delta.dot(b.up)*k, z)
   }
   return { ...b, project, eye }
 }

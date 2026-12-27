@@ -27,6 +27,11 @@ test('pull back from the last seam, rotate the rigid ruler, then approach the ne
   const offset={...from,scale:path.frame(path.pullBack,dest).scale}
   const pan=reorient(offset,dest.view,points,true)!
   assert.deepEqual(pan.frame(0,dest),offset)
+  const shifted={...from,pan:{x:92,y:-64}}
+  const next=reorient(shifted,dest.view,points,true)!
+  assert.deepEqual(next.frame(0,dest),shifted)
+  assert.deepEqual(next.frame(next.pullBack/2,dest).pan,{x:46,y:-32})
+  assert.equal(next.frame(next.pullBack,dest).pan,undefined)
   const aligned=path.frame(path.aligned,dest)
   assert.equal(aligned.view,dest.view)
   assert.ok(framing(points,aligned.view,aligned.distance).width*aligned.scale>1000,'the child needs a full-size ruler after the vertical sweep')

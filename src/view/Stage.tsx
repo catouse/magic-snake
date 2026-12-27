@@ -48,6 +48,7 @@ export function Stage(props: StageProps) {
   latest.current=props
   const [close,setClose]=useState(!!props.move && !props.editor)
   const [adjusted,setAdjusted]=useState(false)
+  const [panned,setPanned]=useState(false)
   const control=useRef<{
     load: () => void, loop: () => void, sync: () => void, home: () => void, zoom: (near: boolean) => void
   } | null>(null)
@@ -56,12 +57,13 @@ export function Stage(props: StageProps) {
     const root=host.current!, canvas=model.current!, top=overlay.current!
     const ctx=top.getContext('2d')!
     const paint=painter(canvas)
-    let disposed=false, raf=0, timer=0
+    let disposed=false, raf=0, gestureFrame=0, timer=0
     let parts: Piece[]=[], shown: Piece[]=[]
     let joining: Pair|undefined
     let sample: V[]=[]
     let joint=0, move: Move|undefined, view: View=START_VIEW, preset: View=START_VIEW
     let near=close, zoom=1, shot: Shot
+    let pan:Shot['pan']
     let distance=0, initial:ReturnType<typeof framing>
     let framedView:View, full:ReturnType<typeof framing>
     let step: number|undefined, turn: ReturnType<typeof reorient>
@@ -71,8 +73,17 @@ export function Stage(props: StageProps) {
     let w=0,h=0
     let hits: V[]=[]
     const fingers=new Map<number,V>()
+    let pinch:{gap:number,zoom:number,x:number,y:number}|undefined
     let drag=0, pressed=0
+    function resetFraming(){
+      if (!waitForRelease) {fingers.clear();pinch=undefined}
+      zoom=1;pan=undefined;setPanned(false)
+    }
     const redraw=()=>{
+      if (gestureFrame) {
+        cancelAnimationFrame(gestureFrame);gestureFrame=0
+        setPanned(!!pan)
+      }
       if (disposed || !parts.length || !w || !h) return
       const pivot=joint?hinge(parts,joint).pivot:null
       const turning=phase==='turning'
@@ -94,6 +105,15 @@ export function Stage(props: StageProps) {
         shot={view,origin,distance,scale:scale*zoom,width:w,height:h}
       }
       if (turn && phase!=='waiting') shot=turn.frame(elapsed,shot,zoom,stop)
+      if (pan && pivot && !turning) {
+        // Leave the seam clear of the controls along the top and bottom.
+        const p=projection(shot).project(pivot)
+        const margin=clamp(shot.scale*.8,28,64)
+        const mx=Math.min(margin,w/4), my=Math.min(margin+60,h*.36)
+        pan.x=clamp(pan.x,Math.min(0,mx-p.x),Math.max(0,w-mx-p.x))
+        pan.y=clamp(pan.y,Math.min(0,my-p.y),Math.max(0,h-my-p.y))
+        shot.pan=pan
+      }
       shown=move ? rotated(parts,move,amount) : joining ? assemble(parts,joining,amount) : parts
       paint.draw(shown,shot,turning ? 0 : joint)
       // The overlay stays empty until the new seam comes into view.
@@ -144,6 +164,10 @@ export function Stage(props: StageProps) {
         const overlaps=(y:number)=>hits.some((p,i)=>i<joint && Math.abs(p.x-labelX)<29+scale*.6 && Math.abs(p.y-y)<15+scale*.6)
         const other=clamp(tag.y-offset,18,h-18)
         if (overlaps(labelY) && !overlaps(other)) labelY=other
+      }
+      if (pan && labelX>w-240) {
+        const gap=Math.min(78,h/2)
+        if (labelY<gap || labelY>h-gap) labelY=clamp(tag.y-offset,gap,h-gap)
       }
       ctx.beginPath();ctx.moveTo(tag.x,tag.y);ctx.lineTo(labelX,labelY)
       outline('#244b48',2)
@@ -253,7 +277,7 @@ export function Stage(props: StageProps) {
       sync()
     }
     function home(){
-      view=preset;zoom=1
+      view=preset;resetFraming()
       if (aligned) {near=false;setClose(false)}
       setAdjusted(false)
       latest.current.onView?.(view)
@@ -267,7 +291,7 @@ export function Stage(props: StageProps) {
       const changing=step!==undefined && p.step!==undefined && p.step!==step
       // Replay the fold from the chosen angle. Replaying the turn itself
       // or moving to another step starts a new camera path below.
-      if (aligned && !turn && !changing) {
+      if ((aligned || pan) && !turn && !changing) {
         p.onView?.(view)
         play()
         return
@@ -285,7 +309,7 @@ export function Stage(props: StageProps) {
       const holdView=(p.editor || p.selected && p.view) && !!sample.length
       preset=p.view ?? (move && !p.editor ? turnView(parts,move) : START_VIEW)
       if (p.tiltFlat) preset=displayView(parts,preset)
-      if (!holdView) {view=preset;zoom=1;setAdjusted(false)}
+      if (!holdView) {view=preset;resetFraming();setAdjusted(false)}
       if (move && !p.editor) p.onView?.(view)
       if (!joint) near=false
       else if (move && !p.editor && (wasSetup || aligned)) near=true
@@ -320,7 +344,7 @@ export function Stage(props: StageProps) {
       if (latest.current.loop && (move || joining)) play()
     }
     control.current={load,loop:changeLoop,sync,home,zoom(n){
-      near=n;zoom=1
+      near=n;resetFraming()
       if (phase==='waiting') setAdjusted(true)
       redraw()
     }}
@@ -329,11 +353,18 @@ export function Stage(props: StageProps) {
       return new V(e.clientX-rect.left,e.clientY-rect.top,0)
     }
     function down(e: PointerEvent) {
-      if (e.button!==0) return
-      if (!fingers.size) {drag=0;pressed=performance.now()}
-      else drag=100
+      if (e.button!==0 || fingers.size>=2) return
+      const p=positions(e), other=fingers.values().next().value
+      if (!other) {drag=0;pressed=performance.now()}
+      else {
+        drag=100
+        // Both pointers move in separate events. Measure from the same
+        // starting pair so translating at a zoom limit cannot change scale.
+        pinch={gap:Math.max(1,p.distanceTo(other)),zoom,
+          x:(p.x+other.x)/2-(pan?.x??0),y:(p.y+other.y)/2-(pan?.y??0)}
+      }
       top.setPointerCapture(e.pointerId)
-      fingers.set(e.pointerId,positions(e))
+      fingers.set(e.pointerId,p)
     }
     function interrupt(){
       if (phase!=='turning') return
@@ -349,7 +380,10 @@ export function Stage(props: StageProps) {
       const prev=fingers.get(e.pointerId)
       if(!prev)return
       const now=positions(e)
+      const folding=move && step!==undefined
       if(fingers.size===1){
+        // Lifting two fingers a moment apart must not rotate the ruler.
+        if (pinch && folding) {fingers.set(e.pointerId,now);return}
         const dx=now.x-prev.x,dy=now.y-prev.y
         drag+=Math.abs(dx)+Math.abs(dy)
         if(drag>4){
@@ -360,17 +394,28 @@ export function Stage(props: StageProps) {
           view=toView(q.normalize())
           latest.current.onView?.(view)
         }
-      }else{
+      }else if (pinch){
         interrupt()
         const other=Array.from(fingers.values()).find(p=>p!==prev)!
-        zoom=clamp(zoom*now.distanceTo(other)/Math.max(1,prev.distanceTo(other)),.5,4)
+        zoom=clamp(pinch.zoom*now.distanceTo(other)/pinch.gap,.5,4)
+        if (folding) {
+          const x=(now.x+other.x)/2-pinch.x, y=(now.y+other.y)/2-pinch.y
+          pan=(near || zoom>1) && (x || y) ? {x,y} : undefined
+        }
       }
       fingers.set(e.pointerId,now)
       if (drag>4 && (phase==='waiting' || latest.current.pair || !joint)) setAdjusted(true)
+      if (pinch && folding) {
+        // Combine the two pointer events into one paint, even while paused.
+        if (!gestureFrame) gestureFrame=requestAnimationFrame(redraw)
+        return
+      }
       redraw()
     }
     function up(e: PointerEvent) {
       if (!fingers.delete(e.pointerId)) return
+      if (gestureFrame) redraw()
+      if (!fingers.size) pinch=undefined
       if (waitForRelease && !fingers.size) { waitForRelease=false;sync();return }
       if (e.type!=='pointerup' || drag>7 || !latest.current.onPick || phase!=='idle') return
       if (performance.now()-pressed>900) return
@@ -383,12 +428,15 @@ export function Stage(props: StageProps) {
       e.preventDefault()
       interrupt()
       zoom=clamp(zoom*Math.exp(-e.deltaY*.002),.5,4)
+      if (!near && zoom<=1) {pan=undefined;setPanned(false)}
       if (phase==='waiting' || latest.current.pair || !joint) setAdjusted(true)
       redraw()
     }
     function visibility(){
       if (document.hidden || contextLost) {
         fingers.clear()
+        pinch=undefined
+        cancelAnimationFrame(gestureFrame);gestureFrame=0
         waitForRelease=false
         if (latest.current.editor && phase!=='idle') {
           amount=1
@@ -418,7 +466,7 @@ export function Stage(props: StageProps) {
     atlas().addEventListener('load',redraw)
     resize()
     return ()=>{
-      disposed=true;cancel();observer.disconnect()
+      disposed=true;cancel();cancelAnimationFrame(gestureFrame);observer.disconnect()
       control.current=null
       document.removeEventListener('visibilitychange',visibility)
       atlas().removeEventListener('load',redraw)
@@ -437,9 +485,9 @@ export function Stage(props: StageProps) {
   useLayoutEffect(()=>control.current?.loop(),[props.loop])
   useLayoutEffect(()=>control.current?.sync(),[props.paused,props.speed])
   const canZoom=!!props.move || !!props.selected
-  return <div class="stage" ref={host} data-adjusted={adjusted || undefined} data-wide={!!props.move && !close || undefined}>
+  return <div class="stage" ref={host} data-adjusted={adjusted || undefined} data-compact-peek={!!props.move && (!close || panned) || undefined}>
     <canvas ref={model} aria-hidden="true" />
-    <canvas ref={overlay} role="img" aria-label={props.label+'，拖动旋转，双指缩放'} />
+    <canvas ref={overlay} role="img" aria-label={props.label+'，拖动旋转，双指缩放'+(props.move && props.step!==undefined?'，放大后双指拖动平移':'')} />
     <div class="view-tools">
       {canZoom && <button class="tool" onClick={()=>{control.current?.zoom(!close);setClose(!close)}}>
         {close?<Expand/>:<ZoomIn/>}{close?'看全尺':'看近点'}

@@ -229,7 +229,7 @@ export function Lesson({ model, progress, change, finish, back }: LessonProps) {
           onView={v=>axis && setReverse(axis.dot(basis(v).normal)<0)}
           label={ready?'魔尺摆直':model.name+'第 '+step+' 步'}/>
         {ready && <div class="ends"><PieceName i={0}/><PieceName i={size-1}/></div>}
-        {phase==='waiting' && <span class="spin-tip">拖动旋转，双指缩放</span>}
+        {phase==='waiting' && <span class="spin-tip">单指旋转，双指缩放或平移</span>}
         {ready && short && <button class="peek" onClick={()=>setCompare(true)}>
           <CanvasArt pose={before.pose} view={before.view!}/>对照长尺
         </button>}

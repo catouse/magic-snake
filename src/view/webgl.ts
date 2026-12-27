@@ -33,7 +33,7 @@ const fragmentShader = `
   uniform sampler2D plastic;
   uniform sampler2DShadow depthMap;
   uniform vec3 key;
-  uniform vec2 focal, tile;
+  uniform vec2 focal, tile, viewport;
   uniform float offset, depthFactor;
   varying vec3 N, U, V, local, viewPoint;
   varying vec2 texel, surface;
@@ -43,19 +43,19 @@ const fragmentShader = `
   // slope should not cast a shadow on itself.
   float occlusion(vec2 d) {
     float lift = max(.055,(bias-dot(d,N.xy))/facing);
-    return 1.-texture(depthMap,vec3(screen+.5+d*unit,gl_FragCoord.z-lift*zUnit));
+    return 1.-texture(depthMap,vec3(screen+d*unit,gl_FragCoord.z-lift*zUnit));
   }
   float contactShadow() {
     if (offset==0.) return 0.;
     // Pixel scale and the depth-buffer slope both vary with eye distance.
     float inv = gl_FragCoord.w;
     unit = focal*inv;
-    screen = viewPoint.xy*unit;
+    screen = gl_FragCoord.xy/viewport;
     zUnit = depthFactor*inv*inv;
     bias = offset/inv;
     facing = max(.1,-dot(N,viewPoint)*inv);
     // A working piece behind a translucent fold must stay legible.
-    float visible = texture(depthMap,vec3(screen+.5,gl_FragCoord.z-bias*zUnit));
+    float visible = texture(depthMap,vec3(screen,gl_FragCoord.z-bias*zUnit));
     float blocked = occlusion(vec2(-.05,.08))+occlusion(vec2(-.11,.04))
                   + occlusion(vec2(-.07,.17))+occlusion(vec2(-.18,.14))
                   + occlusion(vec2(.014,.11))+occlusion(vec2(-.04,-.03))
@@ -116,10 +116,11 @@ export function setCamera(camera: PerspectiveCamera, shot: Shot) {
   const {right,up,normal}=basis(shot.view)
   camera.position.copy(shot.origin).addScaledVector(normal,shot.distance)
   camera.quaternion.setFromRotationMatrix(camera.matrix.makeBasis(right,up,normal))
-  camera.aspect=shot.width/shot.height
+  const {width,height,pan}=shot
   const focal=shot.scale*shot.distance
-  camera.fov=2*Math.atan(shot.height/(2*focal))*180/Math.PI
-  camera.updateProjectionMatrix()
+  camera.fov=2*Math.atan(height/(2*focal))*180/Math.PI
+  // Move the frame, not the eye. Near and far pieces follow the fingers equally.
+  camera.setViewOffset(width,height,-(pan?.x??0),-(pan?.y??0),width,height)
   return {right,up,normal,eye:camera.position,focal}
 }
 
@@ -153,10 +154,10 @@ export function webgl(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext) {
   depth.compareFunction = LessEqualCompare
   const target = new WebGLRenderTarget(1,1,{depthTexture:depth})
   const shadow = new MeshBasicMaterial({colorWrite:false,side:DoubleSide})
-  const unit = new Vector2()
+  const unit = new Vector2(), viewport = new Vector2()
   const material = new ShaderMaterial({
     vertexShader, fragmentShader, uniforms:{
-      plastic:{value:map}, depthMap:{value:depth}, key:{value:KEY_LIGHT}, focal:{value:unit},
+      plastic:{value:map}, depthMap:{value:depth}, key:{value:KEY_LIGHT}, focal:{value:unit}, viewport:{value:viewport},
       tile:{value:new Vector2()}, offset:{value:0}, depthFactor:{value:camera.far*camera.near/(camera.far-camera.near)}
     },
     side:DoubleSide, transparent:true, forceSinglePass:true
@@ -222,6 +223,7 @@ export function webgl(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext) {
         const density=Math.min(1,720/Math.max(width,height))
         target.setSize(Math.round(width*density),Math.round(height*density))
         unit.set(focal/width,focal/height)
+        viewport.set(w,h)
         material.uniforms.offset.value=1.6/(density*focal)
         scene.overrideMaterial=shadow
         renderer.setRenderTarget(target)
