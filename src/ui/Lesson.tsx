@@ -25,7 +25,7 @@ const speeds=[.5,.75,1,1.5,2]
 const playbackKey='magic-snake-36:playback'
 const cues:Partial<Record<Phase,string>>={
   turning:'先转整把魔尺',
-  waiting:'对好角度，点「继续」',
+  waiting:'把手里的魔尺摆成这样',
   approaching:'看这道缝'
 }
 
@@ -271,7 +271,7 @@ export function Lesson({ model, progress, change, finish, back }: LessonProps) {
         <button class="secondary" onClick={()=>jump(step-1)}><ChevronLeft/>上一步</button>
         <button class="secondary replay" onClick={replayStep} aria-label={replayLabel}><RotateCcw/><span>{replayLabel}</span></button>
         {canPause && <button class={paused?'primary':'secondary'} onClick={()=>setPaused(!paused)}>
-          {paused?<><Play/>继续</>:<><Pause/>暂停</>}
+          {paused?<><Play/>{phase==='waiting'?'看怎么折':'继续'}</>:<><Pause/>暂停</>}
         </button>}
         <button class={paused && canPause?'secondary':'primary'} onClick={step===count?finish:()=>jump(step+1)}>
           {step===count?<><Check/>我拼好啦</>:<>{pair && step===model.moves.length?'换短尺':step===count-1 && pair?'合起来':'下一步'}<ChevronRight/></>}

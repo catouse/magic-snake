@@ -90,7 +90,7 @@ try {
         rotations++
         await page.clock.fastForward(3200)
         const resume=page.locator('.playbar .primary')
-        assert.equal(await resume.textContent(),'继续',m.name+' '+i)
+        assert.equal(await resume.textContent(),'看怎么折',m.name+' '+i)
         // At the stop the overlay contains only the highlighted seam. It
         // must still be at this spot after folding, not necessarily centred.
         seam=await page.locator('.stage canvas[role=img]').evaluate((c:HTMLCanvasElement)=>{

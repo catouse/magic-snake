@@ -378,6 +378,9 @@ dialog::backdrop{background:#19353460;backdrop-filter:blur(5px)}
   .loop span,.speed svg:last-child{display:none}
   .playbar.playback{grid-template-columns:1fr 48px .95fr 1.17fr}
   .playback .replay:not(:nth-last-child(2)) span{display:none}
+  .waiting~.playback .primary svg{display:none}
+  .waiting .spin-tip{display:none}
+  .waiting .peek{top:10px;left:10px;bottom:auto;min-height:44px}
   .speeds{gap:5px}
   .speeds .tool{font-size:15px}
   .workspace:has(.hint) .spin-tip{display:none}
