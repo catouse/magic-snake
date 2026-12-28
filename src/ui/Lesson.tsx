@@ -63,7 +63,7 @@ export function guideText(pose:Pose,j:number,previous?:number) {
   const {start,distance,direction}=locate(j,previous,pose)
   if (!distance) return '还是这道缝'
   if (start===0 || start===pose.length+1) return '从'+(start?'绿':'深蓝')+'头数第 '+distance+' 道缝'
-  return (start===previous?'从上次那道缝':'从圆点处')+'往'+(direction>0?'绿':'蓝')+'头数 '+distance+' 道'
+  return (start===previous?'从上次那道缝':'从圆点处')+'往'+(direction>0?'绿':'深蓝')+'头数 '+distance+' 道'
 }
 
 export function CountSeams({pose,joint,previous,close,replay,choose}:{

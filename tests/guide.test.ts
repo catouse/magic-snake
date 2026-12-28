@@ -5,7 +5,7 @@ import { playable } from '../src/data/catalog.ts'
 import { countRange, countView, gripPoint, obscured, turnView } from '../src/model/guide.ts'
 import { COUNT, SHORT_COUNT, frames, geometry, hinge, locate, rotated, straight, vertices } from '../src/model/snake.ts'
 import { basis, cameraDistance, displayView, framing } from '../src/model/view.ts'
-import { countShot, projection } from '../src/view/draw.ts'
+import { countHint, countShot, projection, seamMarker } from '../src/view/draw.ts'
 
 const rulers=playable.flatMap(m=>[
   {name:m.name,moves:m.moves,count:COUNT},
@@ -48,7 +48,7 @@ test('a single view shows every seam on the way to each built-in turn', () => {
 })
 
 test('screen close-ups retain every visible counting path in portrait and landscape',()=>{
-  let checked=0
+  let checked=0,hints=0,short=0,half=0
   for(const ruler of rulers){
     const poses=frames(ruler.moves,ruler.count)
     ruler.moves.forEach(([j],i)=>{
@@ -58,10 +58,16 @@ test('screen close-ups retain every visible counting path in portrait and landsc
       const distance=cameraDistance(points)
       const origin=framing(points,view,distance).center
       const ref=locate(j,previous,pose)
+      const first=ref.start===previous && ref.distance>1 ? ref.start+ref.direction : undefined
+      if(first){
+        hints++
+        if(ruler.count===SHORT_COUNT)short++
+        if(Math.abs(ruler.moves[i][1])===2)half++
+      }
       const region=pieces.slice(...countRange(ref,ruler.count)).flatMap(vertices)
       for(const [width,height] of [[1076,455],[706,755],[296,300]]){
         const shot=countShot({view,origin,distance,width,height,scale:1},region)
-        const {project,eye}=projection(shot)
+        const camera=projection(shot),{project,eye}=camera
         for(let k=0;k<=ref.distance;k++){
           const seam=ref.start+k*ref.direction
           if(!seam || seam===ruler.count)continue
@@ -71,11 +77,33 @@ test('screen close-ups retain every visible counting path in portrait and landsc
           assert.ok(x>=20 && x<=width-20 && y>=20 && y<=height-20,label)
           assert.ok(!obscured(pieces,seam,pivot,eye!.clone().sub(pivot).normalize()),label)
         }
+        if(!first)continue
+        const covered=new Set<number>()
+        const hits=pieces.slice(1).map((_,k)=>{
+          const {pivot}=hinge(pieces,k+1)
+          if(obscured(pieces,k+1,pivot,eye!.clone().sub(pivot).normalize()))covered.add(k+1)
+          return seamMarker(pivot,pieces[k],camera)
+        })
+        const label=ruler.name+' '+(i+1)+' / '+first+' at '+width
+        const hint=countHint(hits,covered,ref.start,first,width,height)
+        assert.ok(hint,label)
+        const {x,y,dx,dy}=hint
+        const a=hits[ref.start-1],b=hits[first-1]
+        assert.ok((b.x-a.x)*dx+(b.y-a.y)*dy>0,label)
+        assert.ok(Math.abs((b.x-a.x)*dy-(b.y-a.y)*dx)<1e-6,label)
+        if(ruler.name==='阶梯' && i===8)assert.ok(dx<0,label)
+        if(ruler.name==='短剑' && i===22)assert.ok(dy>.99,label)
+        hits.forEach((p,k)=>{
+          if(!covered.has(k+1) && (hint.offset || p!==b))assert.ok(Math.hypot(p.x-x,p.y-y)>=20,label)
+        })
+        covered.add(first)
+        assert.equal(countHint(hits,covered,ref.start,first,width,height),undefined,label)
       }
       checked++
     })
   }
   assert.equal(checked,1763)
+  assert.deepEqual({hints,short,half},{hints:876,short:37,half:290})
 })
 
 test('the default camera keeps key points in sight throughout every built-in turn', () => {

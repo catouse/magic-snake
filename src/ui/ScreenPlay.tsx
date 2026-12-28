@@ -136,6 +136,7 @@ export function ScreenPlay({model,progress,change,back,finish}:PlayProps){
   const selected=motion?.move[0]??(step && (step.halfway || step.previous===step.move[0])?step.move[0]:picked)
   const ready=!!selected && (!guided || step?.move[0]===selected)
   const ref=step && locate(step.move[0],step.previous,poses[step.index])
+  const firstSeam=!selected && ref && ref.start===step?.previous && ref.distance>1 ? ref.start+ref.direction : undefined
   const range=useMemo(()=>ref && !ready?countRange(ref,size):undefined,[currentStep,size,ready,guided])
   const camera=useMemo(()=>{
     if(!guided)return PLAY_VIEW
@@ -251,7 +252,7 @@ export function ScreenPlay({model,progress,change,back,finish}:PlayProps){
       </div>
       <div class="board">
         <Stage key={size+'-'+reset} pose={pose} view={camera} selected={selected} editor focus={guided && ready}
-          range={range} previous={ready?undefined:ref?.start} move={motion?.move} onPick={pick} onFinish={land}
+          range={range} previous={ready?undefined:ref?.start} firstSeam={firstSeam} move={motion?.move} onPick={pick} onFinish={land}
           onTurn={ready?turn:undefined} canRepeat={canRepeat} blocked={blocked} label={model.name+'，点接缝选择转动的位置'}/>
       </div>
       {!ready && unfold && <Seams count={size} anchor={ref?.start} direction={ref?.direction??1} selected={selected} pick={pick}/>}

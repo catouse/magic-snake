@@ -113,6 +113,16 @@
   .screen-play .lesson-head{gap:5px}
   .screen-play .restart svg{display:none}
 }
+/* Keep the last few counting dots out from under the camera controls. */
+@media(max-width:519px) and (orientation:portrait){
+  .timeline~.board{overflow:hidden}
+  .timeline~.board .stage{min-width:0;margin-bottom:54px;overflow:visible}
+  .timeline~.board .view-tools{bottom:-46px}
+}
+@media(min-width:520px) and (max-width:849px) and (max-height:610px) and (orientation:landscape){
+  .screen-play:has(.board) .lesson-head:has(.step-text){padding-right:184px}
+  .timeline~.board .view-tools{position:fixed;top:6px;right:12px;bottom:auto}
+}
 @media(max-height:610px) and (orientation:landscape){
   .screen-play{padding:6px 12px}
   .screen-play .lesson-head{min-height:44px}

@@ -9,7 +9,7 @@ import type { Move, Piece, Pose } from '../model/snake.ts'
 import { gripPoint, obscured, turnView } from '../model/guide.ts'
 import { cameraDistance, displayView, framing, orientation, START_VIEW, toView } from '../model/view.ts'
 import type { View } from '../model/view.ts'
-import { atlas, countShot, painter, projection, seamOutline, snapshot, turnArrow } from './draw.ts'
+import { atlas, countHint, countShot, painter, projection, seamMarker, seamOutline, snapshot, turnArrow } from './draw.ts'
 import type { Shot } from './draw.ts'
 import { surfaces } from './surface.ts'
 import { overviewScale, reorient } from './reorient.ts'
@@ -33,6 +33,7 @@ type StageProps = {
   joining?: boolean
   selected?: number
   previous?: number
+  firstSeam?: number
   loop?: boolean
   replay?: number
   editor?: boolean
@@ -55,6 +56,30 @@ function Arrow(){
     <path d="M37 37A16.8 16.8 0 0 0 13 15"/>
     <path d="M10 8 7.5 21 21 19Z" fill="currentColor" stroke-width="3.5"/>
   </svg>
+}
+
+function drawCountHint(ctx:CanvasRenderingContext2D,hint:NonNullable<ReturnType<typeof countHint>>,first:V){
+  const {x,y,dx,dy,tail,offset}=hint
+  ctx.save()
+  ctx.lineCap=ctx.lineJoin='round'
+  function line(width:number){
+    ctx.strokeStyle='#fff';ctx.lineWidth=width+3;ctx.stroke()
+    ctx.strokeStyle='#084d40';ctx.lineWidth=width;ctx.stroke()
+  }
+  if(offset){
+    ctx.beginPath();ctx.moveTo(first.x,first.y);ctx.lineTo(x,y);line(2)
+  }
+  ctx.save()
+  ctx.translate(x,y);ctx.rotate(Math.atan2(dy,dx))
+  ctx.beginPath();ctx.moveTo(-tail,0);ctx.lineTo(-16,0)
+  ctx.moveTo(-22,-6);ctx.lineTo(-16,0);ctx.lineTo(-22,6);line(3.5)
+  ctx.restore()
+  ctx.beginPath();ctx.arc(x,y,11.5,0,Math.PI*2)
+  ctx.fillStyle='#086c56';ctx.fill()
+  ctx.strokeStyle='#fff';ctx.lineWidth=2.5;ctx.stroke()
+  ctx.fillStyle='#fff';ctx.font='bold 16px system-ui';ctx.textAlign='center';ctx.textBaseline='middle'
+  ctx.fillText('1',x,y+1)
+  ctx.restore()
 }
 
 export function Stage(props: StageProps) {
@@ -176,16 +201,7 @@ export function Stage(props: StageProps) {
       const {project}=camera
       const choosing=near && !move && !!(region.length || inspect)
       covered.clear()
-      function marker(point:V,part:Piece){
-        if(choosing){
-          // On a broad triangular face place the dot on the visible edge
-          // of the seam instead of projecting it through the shell.
-          const face=new V().crossVectors(part.enter,part.leave)
-          const front=face.dot(camera.normal)
-          if(Math.abs(front)>.8)point.addScaledVector(face,Math.sign(front)*.5)
-        }
-        return project(point)
-      }
+      const marker=(point:V,part:Piece)=>choosing?seamMarker(point,part,camera):project(point)
       if (joint || latest.current.onPick || latest.current.previous!==undefined)
         hits=shown.slice(1).map((_,k)=>{
           const {pivot:p}=hinge(shown,k+1)
@@ -199,12 +215,15 @@ export function Stage(props: StageProps) {
         ctx.strokeStyle='#fff';ctx.lineWidth=7;ctx.stroke()
         ctx.strokeStyle='#b34613';ctx.lineWidth=4;ctx.stroke()
       }
-      const previous=latest.current.previous
+      const {previous,firstSeam}=latest.current
       const middle=joint && pivot ? project(pivot):null
       if(choosing){
         const radius=clamp(scale*.047,3.5,6)
+        const hint=previous && firstSeam ? countHint(hits,covered,previous,firstSeam,w,h) : undefined
+        if(hint)drawCountHint(ctx,hint,hits[firstSeam!-1])
         for(const [i,p] of hits.entries()){
-          if(i+1===previous || i+1===joint || covered.has(i+1) || p.x<0 || p.x>w || p.y<0 || p.y>h)continue
+          if(i+1===previous || i+1===joint || (hint && !hint.offset && i+1===firstSeam) ||
+            covered.has(i+1) || p.x<0 || p.x>w || p.y<0 || p.y>h)continue
           ctx.beginPath();ctx.arc(p.x,p.y,radius,0,Math.PI*2)
           ctx.fillStyle='#ffffffed';ctx.fill()
           ctx.strokeStyle='#18483f';ctx.lineWidth=1.8;ctx.stroke()
@@ -629,7 +648,7 @@ export function Stage(props: StageProps) {
       paint.dispose()
     }
   },[])
-  useLayoutEffect(()=>control.current?.load(),[props.step,props.pose.join(''),props.pair,props.joining,props.move?.join(','),props.selected,props.replay,props.view?.join(','),props.tiltFlat,props.pieces,props.previous,props.blocked,!!props.onTurn,props.focus,props.range])
+  useLayoutEffect(()=>control.current?.load(),[props.step,props.pose.join(''),props.pair,props.joining,props.move?.join(','),props.selected,props.replay,props.view?.join(','),props.tiltFlat,props.pieces,props.previous,props.firstSeam,props.blocked,!!props.onTurn,props.focus,props.range])
   useLayoutEffect(()=>control.current?.loop(),[props.loop])
   useLayoutEffect(()=>control.current?.sync(),[props.paused,props.speed])
   const canZoom=!!props.move || !!props.selected || !!props.range || inspecting

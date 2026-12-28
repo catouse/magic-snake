@@ -7,7 +7,9 @@ import { fixture } from './fixture.ts'
 const paired=process.argv.includes('--pair')
 const screen=process.argv.includes('--screen')
 assert.ok(!(paired && screen),'choose one activity per run')
-for (const profile of ['webkit','chromium','headless-shell']) {
+for (const finding of screen?[true,false]:[false]) for (const profile of ['webkit','chromium','headless-shell']) {
+  const scene=finding?'finding':screen?'screen':paired?'pair':'lesson'
+  const screenText=finding?'从上次那道缝往绿头数 6 道':'转两格，就是半圈'
   const engine=profile==='webkit'?webkit:chromium
   const s=await fixture()
   const browser=await engine.launch({headless:true,channel:profile==='chromium'?'chromium':undefined})
@@ -30,17 +32,19 @@ for (const profile of ['webkit','chromium','headless-shell']) {
       launches.push(await page.evaluate(()=>Math.round(performance.now())))
     }
     if(screen){
-      // Fish step 2 has the acrylic close-up, grip guide and two moving
-      // HTML buttons. Dragging over those buttons must not fold the toy.
+      // Fish step 2, first with the counting cue and then with the grip
+      // and turn buttons. Neither drag may select a seam or fold the toy.
       await tap('屏幕上拼')
       await tap('展开选缝')
       await tap('第 5 道缝')
       await tap('右转一格')
       await page.getByText('再往同一边转一格',{exact:true}).waitFor()
       await tap('右转一格')
-      await tap('展开选缝')
-      await tap('第 11 道缝')
-      await page.getByText('转两格，就是半圈',{exact:true}).waitFor()
+      if(!finding){
+        await tap('展开选缝')
+        await tap('第 11 道缝')
+      }
+      await page.getByText(screenText,{exact:true}).waitFor()
     }else{
       await tap('全部造型')
       await tap(paired?'挖掘机，双尺':'恐龙')
@@ -110,14 +114,14 @@ for (const profile of ['webkit','chromium','headless-shell']) {
       ctx.clearRect=clear
       return {idle,restWidth:(el.previousElementSibling as HTMLCanvasElement).width}
     })
-    console.log(JSON.stringify({profile,browser:browser.version(),bytes:s.size,firstLoad:s.state.bytes,requests:s.state.requests,launches,...stats,...rest}))
+    console.log(JSON.stringify({scene,profile,browser:browser.version(),bytes:s.size,firstLoad:s.state.bytes,requests:s.state.requests,launches,...stats,...rest}))
     assert.equal(stats.draws,stats.frames+1,'paint exactly once per gesture frame, including the first')
     assert.equal(rest.idle,0,'stationary model must stop drawing')
     await page.getByText(screen?'第 2 / 5 步':paired?'第 40 / 40 步':'第 16 / 25 步',{exact:true}).waitFor()
-    if(screen)await page.getByText('转两格，就是半圈',{exact:true}).waitFor()
+    if(screen)await page.getByText(screenText,{exact:true}).waitFor()
     if (process.env.SCREENSHOTS) {
       await tap('回正')
-      await page.screenshot({path:process.env.SCREENSHOTS+'/'+profile+(screen?'-screen':paired?'-pair':'')+'-orbit.png',scale:'css'})
+      await page.screenshot({path:process.env.SCREENSHOTS+'/'+profile+(screen||paired?'-'+scene:'')+'-orbit.png',scale:'css'})
     }
   } finally {await browser.close();s.close()}
 }

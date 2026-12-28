@@ -4,7 +4,7 @@ import type { Page } from 'playwright'
 import { playable, stepCount } from '../src/data/catalog.ts'
 import { turnView } from '../src/model/guide.ts'
 import { endPose } from '../src/model/play.ts'
-import { COUNT, geometry, SHORT_COUNT } from '../src/model/snake.ts'
+import { COUNT, geometry, locate, SHORT_COUNT } from '../src/model/snake.ts'
 import type { Move, Turn } from '../src/model/snake.ts'
 import { basis, PLAY_VIEW } from '../src/model/view.ts'
 import { backup, emptyLibrary } from '../src/storage.ts'
@@ -31,8 +31,11 @@ function direction(moves:Move[],[j,d]:Move,guided=false,size=COUNT){
   const view=guided?turnView(parts,[j,d]):PLAY_VIEW
   return arrows[(parts[j].enter.dot(basis(view).normal)<-1e-6)===(d>0)?1:0]
 }
+function clicks(moves:Move[]):Move[]{
+  return moves.flatMap(([j,d])=>Array<Move>(Math.abs(d)).fill([j,Math.sign(d) as Turn]))
+}
 function flipped(moves:Move[],size=COUNT):Move[]{
-  return moves.flatMap(([j,d])=>Array<Move>(Math.abs(d)).fill([size-j,Math.sign(d) as Turn]))
+  return clicks(moves.map(([j,d])=>[size-j,d]))
 }
 async function fit(p:Page) {
   await p.evaluate(()=>new Promise<void>(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))))
@@ -54,6 +57,18 @@ async function choose(page:Page,j:number){
   if(!await page.locator('.rail').count()) await tap(page,await button(page,'换接缝').count()?'换接缝':'展开选缝')
   await tap(page,'第 '+j+' 道缝')
 }
+// Sample only the overlay, where the green number disk is distinct from
+// the white dots, dark starting point and the toy on the other canvas.
+function numbered(c:HTMLCanvasElement){
+  const {data}=c.getContext('2d')!.getImageData(0,0,c.width,c.height)
+  for(let y=0;y<c.height;y+=4)for(let x=0;x<c.width;x+=4){
+    const k=(y*c.width+x)*4
+    if(data[k]===8 && data[k+1]===108 && data[k+2]===86 && data[k+3]===255)return true
+  }
+  return false
+}
+const hasNumber=(page:Page)=>page.locator('.board canvas[role=img]').evaluate(numbered)
+
 async function physicalAndDigital(page:Page){
   const home=page.locator('.home-actions')
   await picture(page,'toy-home')
@@ -75,6 +90,7 @@ async function physicalAndDigital(page:Page){
   // Read the actual projected marks. Tap the fourth seam in 3D before
   // counting together. The screen never marks a particular answer.
   const overlay=page.locator('.board canvas[role=img]')
+  assert.equal(await hasNumber(page),false)
   const dots=await overlay.evaluate((c:HTMLCanvasElement)=>{
     const ctx=c.getContext('2d')!, data=ctx.getImageData(0,0,c.width,c.height).data
     const result:{x:number,y:number}[]=[]
@@ -133,10 +149,37 @@ async function physicalAndDigital(page:Page){
   await seen(page,'沿刚才的方向再转一格')
   await tap(page,arrows[1])
   await seen(page,'从上次那道缝往绿头数 6 道')
+  assert.equal(await hasNumber(page),true)
   await picture(page,'find-bend')
+  for(const scheme of ['dark','light'] as const){
+    await page.emulateMedia({colorScheme:scheme})
+    for(const size of [small,narrow,portrait,landscape]){
+      await page.setViewportSize(size)
+      await fit(page)
+      assert.equal(await hasNumber(page),true)
+      if(size===small || size===narrow){
+        const canvas=(await overlay.boundingBox())!,tools=(await page.locator('.view-tools').boundingBox())!
+        assert.ok(tools.y+tools.height<=canvas.y || canvas.y+canvas.height<=tools.y,'keep camera controls clear of counting dots')
+      }
+      await picture(page,'find-'+scheme+'-'+size.width)
+    }
+  }
+  const board=(await overlay.boundingBox())!
+  const cx=board.x+board.width/2,cy=board.y+board.height/2
+  await page.mouse.move(cx,cy)
+  await page.mouse.down()
+  await page.mouse.move(cx+150,cy,{steps:8})
+  await page.mouse.up()
+  assert.equal(await hasNumber(page),false,'do not point to a hidden seam')
+  await tap(page,'回正')
+  assert.equal(await hasNumber(page),true)
+  await choose(page,12)
+  await seen(page,'再往深蓝头数 1 道缝')
+  assert.equal(await hasNumber(page),false)
   await choose(page,9)
   await seen(page,'再往绿头数 2 道缝')
   await choose(page,11)
+  assert.equal(await hasNumber(page),false)
   await picture(page,'bend')
   for(const size of [small,narrow,portrait,landscape]){
     await page.setViewportSize(size)
@@ -164,13 +207,28 @@ async function physicalAndDigital(page:Page){
   await page.mouse.move(x+31,y-13,{steps:6})
   await page.mouse.up()
   await seen(page,'再往同一边转一格')
+  assert.equal(await hasNumber(page),false)
   await tap(page,'撤销')
   await seen(page,'从上次那道缝往绿头数 6 道')
+  assert.equal(await hasNumber(page),true)
   await choose(page,11)
   await key.dblclick()
   await seen(page,'第 3 / 5 步')
   const moves=byId('card-1').moves
   for(let i=2;i<moves.length;i++){
+    if(i===3){
+      await seen(page,'从上次那道缝往深蓝头数 6 道')
+      assert.equal(await hasNumber(page),true)
+      await picture(page,'find-backwards')
+      await page.setViewportSize(narrow)
+      await fit(page)
+      assert.equal(await hasNumber(page),true)
+      await picture(page,'find-backwards-narrow')
+      await page.setViewportSize(landscape)
+      await choose(page,24)
+      await seen(page,'再往绿头数 1 道缝')
+      assert.equal(await hasNumber(page),false)
+    }
     await choose(page,moves[i][0])
     const name=direction(moves.slice(0,i),moves[i],true)
     await tap(page,name)
@@ -195,6 +253,7 @@ async function physicalAndDigital(page:Page){
 async function freePlay(page:Page){
   await tap(page,'开始闯关')
   await seen(page,'屏幕闯关')
+  assert.equal(await hasNumber(page),false)
   await picture(page,'challenge')
   await tap(page,'观察目标')
   await tap(page,'继续拼')
@@ -338,8 +397,20 @@ async function checkBookmarks(page:Page){
 }
 
 async function advanced(page:Page){
+  for(const [name,n,size] of [['阶梯',9,landscape],['短剑',23,portrait],['升降塔',16,small],['剑',4,narrow]] as const){
+    const model=playable.find(m=>m.name===name)!
+    const turns=clicks(model.moves.slice(0,n-1))
+    await page.setViewportSize(size)
+    await restoreProgress(page,[{id:model.id,mode:'practice',turns}])
+    await seen(page,'第 '+n+' / '+stepCount(model)+' 步')
+    await fit(page)
+    assert.equal(await hasNumber(page),name!=='剑',name)
+    await picture(page,'find-'+model.id)
+    await tap(page,'返回')
+  }
+  await page.setViewportSize(landscape)
   const stairs=byId('card-4')
-  const turns=stairs.moves.slice(0,-1).flatMap(([j,d])=>Array<Move>(Math.abs(d)).fill([j,Math.sign(d) as Turn]))
+  const turns=clicks(stairs.moves.slice(0,-1))
   await restoreProgress(page,[{id:stairs.id,mode:'practice',turns}])
   await choose(page,25)
   await tap(page,direction(turns,[25,-2],true))
@@ -535,7 +606,7 @@ async function catalog(page:Page){
   await page.clock.install({time:0})
   await page.clock.pauseAt(10000)
   const press=(name:string)=>button(page,name).dispatchEvent('click')
-  let clicks=0,steps=0,done=0
+  let clicks=0,steps=0,done=0,hints=0
   for(const model of playable){
     if(done%5===0)await page.setViewportSize(done%10===0?landscape:portrait)
     await press('全部造型')
@@ -549,6 +620,11 @@ async function catalog(page:Page){
         const [j,d]=move
         const expected='第 '+(++n)+' / '+count+' 步'
         const context=model.name+' '+expected
+        const previous=history.at(-1)?.[0]
+        const ref=locate(j,previous,endPose(history,size))
+        const show=await hasNumber(page)
+        assert.equal(show,ref.start===previous && ref.distance>1,context)
+        if(show)hints++
         const selecting=await page.evaluate(()=>{
           const key=document.querySelector<HTMLButtonElement>('.change-seam')
           key?.click()
@@ -570,6 +646,7 @@ async function catalog(page:Page){
           assert.equal(info.step,expected,context)
           if(i)assert.equal(info.tip,'再往同一边转一格',context)
           await page.clock.fastForward(40)
+          if(!i && Math.abs(d)===2)assert.equal(await hasNumber(page),false,context)
           clicks++
         }
         history.push(move)
@@ -595,13 +672,14 @@ async function catalog(page:Page){
   assert.equal(done,78)
   assert.equal(steps,1775)
   assert.equal(clicks,2358)
+  assert.equal(hints,876)
   await page.clock.resume()
   await page.reload()
   await tap(page,'闯关')
   await seen(page,'已拼好 72 / 72')
   await page.locator('.awards button').last().tap()
   assert.equal(await page.locator('.section-head .meta').textContent(),'6 / 6')
-  console.log(done,'screen tutorials,',steps,'steps,',clicks,'clicks and both sets of achievements passed')
+  console.log(done,'screen tutorials,',steps,'steps,',hints,'counting cues,',clicks,'clicks and both sets of achievements passed')
 }
 
 const full=process.argv.includes('--catalog')

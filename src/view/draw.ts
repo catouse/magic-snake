@@ -46,6 +46,45 @@ export function countShot(overview:Shot, region:V[], zoom=1):Shot {
   return {...overview,scale,pan:{x,y}}
 }
 
+// On a broad triangular face, project the dot onto the visible edge of
+// the seam. Both picking and the counting cue use this exact point.
+export function seamMarker(point:V,part:Piece,camera:ReturnType<typeof projection>){
+  const face=new V().crossVectors(part.enter,part.leave)
+  const front=face.dot(camera.normal)
+  if(Math.abs(front)>.8)point.addScaledVector(face,Math.sign(front)*.5)
+  return camera.project(point)
+}
+
+export function countHint(hits:V[],covered:Set<number>,start:number,first:number,width:number,height:number){
+  const a=hits[start-1],b=hits[first-1]
+  if(covered.has(start) || covered.has(first) ||
+    [a,b].some(p=>p.x<8 || p.y<8 || p.x>width-8 || p.y>height-8))return
+  const gap=Math.hypot(b.x-a.x,b.y-a.y)
+  if(gap<3)return
+  const dx=(b.x-a.x)/gap,dy=(b.y-a.y)/gap
+  // Prefer the first dot itself. In a tight fold, move the whole cue
+  // beside the seam, keeping the arrow parallel to the projected fold.
+  for(const radius of [0,24,36,48,60]){
+    if(!radius && gap<40)continue
+    const tail=radius?32:gap-13
+    for(let i=0;i<(radius?12:1);i++){
+      const angle=i*Math.PI/6
+      const along=radius*Math.sin(angle),side=radius*Math.cos(angle)*(dx>=0?-1:1)
+      const x=b.x-dy*side+dx*along,y=b.y+dx*side+dy*along
+      const tx=x-dx*tail,ty=y-dy*tail
+      if(x<14 || x>width-14 || y<14 || y>height-14 || tx<6 || tx>width-6 || ty<6 || ty>height-6)continue
+      // Leave the other dots clear of both the number and arrow shaft.
+      if(hits.some((p,k)=>{
+        if(covered.has(k+1) || (!radius && (p===a || p===b)))return false
+        const u=x-p.x,v=y-p.y
+        const t=Math.max(16,Math.min(tail,u*dx+v*dy))
+        return u*u+v*v<20**2 || (u-dx*t)**2+(v-dy*t)**2<14**2
+      }))continue
+      return {x,y,dx,dy,tail,offset:!!radius}
+    }
+  }
+}
+
 // Clip the edge a..b to the region behind each drawn face. The face plane
 // sets the depth, and each side and the eye form a plane bounding the view.
 function hiddenIntervals(a:V, b:V, list:Face[], normal:V, eye?:V) {
