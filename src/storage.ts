@@ -32,6 +32,12 @@ export function isScreen(p:Session):p is ScreenProgress {
   return p.mode==='practice' || p.mode==='challenge'
 }
 
+// Opening a game also creates a bookmark. On the short ruler, even the
+// straight starting pose represents a finished long ruler.
+export function hasProgress(p:Session) {
+  return isScreen(p) ? p.turns.length>0 || p.short!==undefined : p.step>0
+}
+
 // Physical practice and picture challenges share the same tutorial bookmark.
 // Free screen play must survive opening the guided route to the same shape.
 function sameSlot(item:Session, id:string, mode:Session['mode']){

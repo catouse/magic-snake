@@ -11,6 +11,7 @@ import { bounds } from '../model/view.ts'
 import type { View } from '../model/view.ts'
 import type { Model } from '../data/catalog.ts'
 import type { Library } from '../storage.ts'
+import { hasProgress } from '../storage.ts'
 import { atlas, snapshot } from '../view/draw.ts'
 
 export type Choose = (model: Model) => void
@@ -82,9 +83,10 @@ export function Art({ model, reference = false, eager = false }: { model: Model,
     draggable={false} alt={reference ? model.name+'原卡' : ''}/>
 }
 
-export function Tile({ model: m, choose, library, index }: { model: Model, choose: Choose, library: Library, index: number }) {
+export function Tile({ model: m, choose, library, index, challenge }: { model: Model, choose: Choose, library: Library, index: number, challenge?:boolean }) {
   const done=library.completed.includes(m.id)
-  const started=library.progress.some(p=>p.id===m.id)
+  const started=library.progress.some(p=>p.id===m.id && hasProgress(p) &&
+    (challenge ? p.mode==='challenge' : p.mode!=='challenge'))
   return <button class={'tile tone-'+index%8} onClick={()=>choose(m)} aria-label={m.name+(m.pair?'，双尺':'')+(done?'，已拼好':'')}>
     <div class="tile-meta">
       {m.card ? <span class="number">{String(m.card).padStart(2,'0')}{m.pair?' · 双尺':''}</span> : <span class="extra-label">{m.personal?'作品':'拓展'}</span>}

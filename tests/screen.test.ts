@@ -8,7 +8,7 @@ import { assemble, combine, shape } from '../src/model/pair.ts'
 import { endPose, practiceStep, turnProblem, undoMove, validScreen } from '../src/model/play.ts'
 import { geometry, next, straight, vertices, COUNT, SHORT_COUNT } from '../src/model/snake.ts'
 import type { Move, Piece, Turn } from '../src/model/snake.ts'
-import { backup, complete, emptyLibrary, restore, saveProgress } from '../src/storage.ts'
+import { backup, complete, emptyLibrary, hasProgress, restore, saveProgress } from '../src/storage.ts'
 
 const get=(id:string)=>playable.find(m=>m.id===id)!
 const clicks=(moves:Move[])=>moves.flatMap(([j,d])=>
@@ -175,12 +175,16 @@ test('every reversed route preserves the solid and all six pairs join using the 
 
 test('physical, guided and free bookmarks survive v1 import and v2 export, and light up just once',()=>{
   const id=fish.id
+  assert.equal(hasProgress({id,mode:'practice',turns:[]}),false)
+  assert.equal(hasProgress({id,mode:'challenge',turns:[]}),false)
+  assert.equal(hasProgress({id,mode:'learn',step:0}),false)
   const physical={id,mode:'learn',step:3} as const
   const old=JSON.stringify({format:'magic-snake-36',version:1,...emptyLibrary(),progress:[physical]})
   const previous=restore(old)
   const guided=saveProgress(previous,{id,mode:'practice',turns:[[5,-1]]})
   const all=saveProgress(guided,{id,mode:'challenge',turns:[[24,1]]})
   assert.deepEqual(restore(backup(all)),all)
+  assert.ok(all.progress.every(hasProgress))
   const done=complete(all,id,'learn')
   assert.deepEqual(done.progress,all.progress.slice(0,2))
   const other=complete(done,id,'practice')
@@ -204,6 +208,7 @@ test('two-ruler play restores at the swap, halfway through the short ruler and i
       const small=clicks(mode==='practice'?pair.moves:reverse(pair.moves,SHORT_COUNT))
       for(const short of [undefined,[],small.slice(0,Math.ceil(small.length/2)),small]){
         const data=saveProgress(emptyLibrary(),{id,mode,turns,...(short && {short})})
+        assert.ok(hasProgress(data.progress[0]))
         assert.deepEqual(restore(backup(data)),data)
       }
       for(const p of [{turns:[],short:[]},{turns,short:[[24,-1] as Move]}])

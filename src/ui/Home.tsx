@@ -2,7 +2,7 @@ import { Check, ChevronRight, Pointer } from 'lucide-preact'
 import { playable, stepCount } from '../data/catalog.ts'
 import type { Model } from '../data/catalog.ts'
 import { practiceStep } from '../model/play.ts'
-import { isScreen } from '../storage.ts'
+import { hasProgress, isScreen } from '../storage.ts'
 import type { Library, Session } from '../storage.ts'
 import { Art, Stars } from './Common.tsx'
 import type { Choose } from './Common.tsx'
@@ -16,7 +16,7 @@ export function screenStart(library:Library,id:string,challenge=false):Session {
 }
 
 function bookmark(p:Session,model:Model) {
-  if (p.mode==='challenge') return '继续闯关'
+  if (p.mode==='challenge') return hasProgress(p)?'继续闯关':'开始闯关'
   if (p.mode==='guess') return '继续挑战'
   let n=p.step
   if (isScreen(p)){
@@ -49,7 +49,7 @@ export function PlayChoices({model,library,resume,context}:ActionsProps) {
   return <div class={home?'home-actions':'pair play-choices'}>
     <button class="primary" onClick={()=>resume(screen)}>
       <Pointer/><span>{challenge?'屏幕闯关':'屏幕上拼'}</span>
-      {digital && <small>{bookmark(digital,model)}</small>}
+      {digital && (home || hasProgress(digital)) && <small>{bookmark(digital,model)}</small>}
     </button>
     <button class="secondary" onClick={()=>resume(hands)}>
       <svg viewBox="0 0 40 32" aria-hidden="true" fill="none" stroke="currentColor" strokeLinejoin="round" class="toy-icon">

@@ -6,6 +6,7 @@ import { frames } from '../model/snake.ts'
 import { PlayChoices, screenStart } from './Home.tsx'
 import type { Piece } from '../model/snake.ts'
 import type { Library, Session } from '../storage.ts'
+import { hasProgress } from '../storage.ts'
 import { Stage } from '../view/Stage.tsx'
 import { Art, Back, Dialog, LinkButton, Stars, Tile } from './Common.tsx'
 import type { Choose } from './Common.tsx'
@@ -102,11 +103,12 @@ export function Archive({library,choose,back}:Omit<Props,'resume'> & {back:()=>v
 
 export function Quest({library,choose,resume}:Props) {
   const left=journey.filter(m=>!library.completed.includes(m.id))
-  const recent=library.progress.find(p=>p.mode==='challenge' && !library.completed.includes(p.id))
+  const recent=library.progress.find(p=>p.mode==='challenge' && hasProgress(p) && !library.completed.includes(p.id))
   const last=playable.find(m=>m.id===recent?.id)
   const [level,setLevel]=useState(last?.pair?4:last?.level??left[0]?.level??1)
   const inGroup=journey.filter(m=>m.level===level)
   const current=last && (last.pair?4:last.level)===level ? last : left.find(m=>m.level===level)
+  const game=current && screenStart(library,current.id,true)
   return <main class="main">
     <div class="section-head">
       <h1>我的成就</h1>
@@ -125,12 +127,12 @@ export function Quest({library,choose,resume}:Props) {
     </div>
     <div class="section-head">
       <div class="heading"><h2>第 {level} 组</h2><Stars n={level}/></div>
-      {current && <button class="link" onClick={()=>resume(screenStart(library,current.id,true))}>
-        <CirclePlay size={19}/>继续闯关<ArrowRight size={18}/>
+      {game && <button class="link" onClick={()=>resume(game)}>
+        <CirclePlay size={19}/>{hasProgress(game)?'继续闯关':'开始闯关'}<ArrowRight size={18}/>
       </button>}
     </div>
     <div class="grid">
-      {inGroup.map((m,i)=><Tile key={m.id} model={m} choose={choose} library={library} index={i}/>)}
+      {inGroup.map((m,i)=><Tile key={m.id} model={m} choose={choose} library={library} index={i} challenge/>)}
     </div>
     {level===4 && <>
       <div class="section-head">
@@ -138,7 +140,7 @@ export function Quest({library,choose,resume}:Props) {
         <span class="meta">{pairs.filter(m=>library.completed.includes(m.id)).length} / {pairs.length}</span>
       </div>
       <div class="grid">
-        {pairs.map((m,i)=><Tile key={m.id} model={m} choose={choose} library={library} index={i}/>)}
+        {pairs.map((m,i)=><Tile key={m.id} model={m} choose={choose} library={library} index={i} challenge/>)}
       </div>
     </>}
   </main>
