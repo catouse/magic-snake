@@ -13,7 +13,7 @@ import { endPose, practiceStep, turnProblem, undoMove } from '../model/play.ts'
 import type { ScreenProgress } from '../model/play.ts'
 import { Stage } from '../view/Stage.tsx'
 import { playSound } from '../sound.ts'
-import { CanvasArt, Dialog } from './Common.tsx'
+import { blockedText, CanvasArt, Dialog } from './Common.tsx'
 import { CountSeams, guideText } from './Lesson.tsx'
 
 interface PlayProps {
@@ -177,7 +177,7 @@ export function ScreenPlay({model,progress,change,back,finish}:PlayProps){
       playSound('stop')
       if(Array.isArray(problem)){
         setBlocked(problem)
-        setError('这两段会碰到，换个方向试试')
+        setError(blockedText(pose,move,history.length>0))
       }else setError(step?.halfway?'沿刚才的方向再转一格':'试试另一个箭头')
       return
     }

@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'preact/hooks'
 import { ArrowLeft, ChevronLeft, ChevronRight, Plus, Redo2, Save, Undo2 } from 'lucide-preact'
 import { collision, simplify } from '../model/collision.ts'
-import { colorName, frames } from '../model/snake.ts'
+import { frames } from '../model/snake.ts'
 import type { Move, Turn } from '../model/snake.ts'
 import type { View } from '../model/view.ts'
 import type { Library, Work } from '../storage.ts'
@@ -9,7 +9,7 @@ import { personal } from '../storage.ts'
 import { bestView } from '../model/view.ts'
 import { Stage } from '../view/Stage.tsx'
 import { playSound } from '../sound.ts'
-import { CanvasArt, Dialog, Locator, PieceName, Tile } from './Common.tsx'
+import { blockedText, CanvasArt, Dialog, Locator, PieceName, Tile } from './Common.tsx'
 import type { Choose } from './Common.tsx'
 
 export function Studio({ library, choose, create }: { library: Library, choose: Choose, create:()=>void }) {
@@ -57,9 +57,8 @@ export function Editor({ back, save, number }: EditorProps) {
     const blocked=collision(current,m)
     if(blocked){
       playSound('stop')
-      const [a,b]=blocked
       setContact(blocked)
-      setProblem('会碰到'+colorName(a-1)+'色和'+colorName(b-1)+'色的部分，换个方向试试')
+      setProblem(blockedText(current,m,cursor>0,blocked))
       return
     }
     animate(m)

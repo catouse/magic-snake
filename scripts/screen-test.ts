@@ -205,16 +205,41 @@ async function freePlay(page:Page){
   await tap(page,'下一步')
   await tap(page,'继续拼')
   const turns:Move[]=[]
-  for(const [j,d] of [[18,1],[19,1],[19,1],[20,1]] as Move[]){
+  for(const [j,d] of [[18,1],[19,1],[19,1]] as Move[]){
     if(j!==turns.at(-1)?.[0])await choose(page,j)
     await tap(page,direction(turns,[j,d]))
     await ready(page)
     turns.push([j,d])
   }
-  await seen(page,'这两段会碰到，换个方向试试')
+  await choose(page,20)
+  for(const arrow of arrows){
+    await tap(page,arrow)
+    await seen(page,'这里两边都挡住了，换一道缝或撤销')
+  }
   await picture(page,'contact')
+  await tap(page,'撤销')
+  await ready(page)
+  await choose(page,20)
+  await tap(page,arrows[0])
+  await ready(page)
+  assert.equal(await page.locator('.try-again').count(),0)
   await tap(page,'重来')
   await tap(page,'继续拼')
+  await tap(page,'重来')
+  await tap(page,'重新开始')
+  turns.length=0
+  for(const move of [[2,1],[3,-1],[4,1]] as Move[]){
+    await choose(page,move[0])
+    await tap(page,direction(turns,move))
+    await ready(page)
+    turns.push(move)
+  }
+  await choose(page,1)
+  await tap(page,direction(turns,[1,-1]))
+  await seen(page,'这两段会碰到，换个方向试试')
+  await tap(page,direction(turns,[1,1]))
+  await ready(page)
+  assert.equal(await page.locator('.try-again').count(),0)
   await tap(page,'重来')
   await tap(page,'重新开始')
   // Fold the other end of the square first. Hints and inspecting the 3D

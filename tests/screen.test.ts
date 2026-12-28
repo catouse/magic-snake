@@ -85,8 +85,21 @@ test('a half turn can use either clear path but a blocked second click is caught
   const contact=collision(next(pose,wrong),wrong)
   assert.ok(contact)
   assert.deepEqual(turnProblem(pose,wrong,step),contact)
+  assert.equal(turnProblem(pose,wrong),null,'a free turn need only clear this click')
   assert.equal(turnProblem(pose,[25,1],step),null)
   assert.equal(validScreen(stairs,{id:stairs.id,mode:'practice',turns:[...turns,wrong]}),false)
+})
+
+test('a blocked free turn can require a new seam or just a new direction',()=>{
+  const history:Move[]=[[18,1],[19,1],[19,1]]
+  const stuck=endPose(history), backedUp=endPose(history.slice(0,-1))
+  for(const d of [1,-1] as const){
+    assert.deepEqual(turnProblem(stuck,[20,d]),[18,21])
+    assert.equal(turnProblem(backedUp,[20,d]),null)
+  }
+  const oneWay=endPose([[2,1],[3,-1],[4,1]])
+  assert.deepEqual(turnProblem(oneWay,[1,-1]),[1,6])
+  assert.equal(turnProblem(oneWay,[1,1]),null)
 })
 
 test('free play accepts a different order and a blue sword tip, but never a mirror-only match',()=>{

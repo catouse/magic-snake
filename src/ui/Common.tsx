@@ -2,7 +2,9 @@ import { useLayoutEffect, useRef } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
 import { ArrowLeft, Check, ChevronRight, Star, X } from 'lucide-preact'
 import { color, colorName, frames, vertices, COUNT } from '../model/snake.ts'
-import type { Pose } from '../model/snake.ts'
+import type { Move, Pose } from '../model/snake.ts'
+import { collision } from '../model/collision.ts'
+import { undoMove } from '../model/play.ts'
 import { shape } from '../model/pair.ts'
 import type { Pair } from '../model/pair.ts'
 import { bounds } from '../model/view.ts'
@@ -12,6 +14,15 @@ import type { Library } from '../storage.ts'
 import { atlas, snapshot } from '../view/draw.ts'
 
 export type Choose = (model: Model) => void
+
+// Only probe the other direction after a blocked turn. Keep the marks
+// and (in the studio) colours from the direction the child actually tried.
+export function blockedText(pose:Pose, move:Move, canUndo:boolean, contact?:[number,number]) {
+  if (collision(pose,undoMove(move)))
+    return canUndo?'这里两边都挡住了，换一道缝或撤销':'这里两边都挡住了，换一道缝试试'
+  const why=contact?'会碰到'+colorName(contact[0]-1)+'色和'+colorName(contact[1]-1)+'色的部分':'这两段会碰到'
+  return why+'，换个方向试试'
+}
 
 export function PieceName({ i }: { i: number }) {
   return <b class="color-name"><span style={{background:color(i)}}/>{colorName(i)}</b>
