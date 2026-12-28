@@ -59,6 +59,17 @@
 .started{color:var(--green);font-size:14px}
 .success .stage{height:clamp(150px,38dvh,340px);margin:16px auto}
 .success .stage:not([data-adjusted]) .view-tools{display:none}
+.success .pair:has(.remix) button{padding-inline:10px}
+.preview .heading:has(.remix){margin-right:0}
+.preview .heading:has(.remix) h2{overflow-wrap:anywhere}
+@media(max-width:410px){
+  .success .pair:has(.remix) button{padding-inline:4px}
+  .success .pair:has(.remix) svg{display:none}
+  .preview .remix{padding-inline:10px}
+}
+@media(max-height:400px) and (orientation:landscape){
+  .success:has(.remix) .stage{height:38dvh;margin:8px auto}
+}
 @media(hover:hover){
   .hero-toy:hover :is(.art,.orbit),.suggestions button:hover .art{transform:translateY(-4px) scale(1.025)}
 }

@@ -23,6 +23,14 @@ export function toView(q: Quaternion): View {
   return [r.x, r.y, r.z, u.x, u.y, u.z]
 }
 
+// The win screen aligns the actual pieces to the goal. Editing starts
+// with the first piece on the original axes, so rotate the camera back too.
+export function rulerView({enter,leave}:Piece,view:View):View {
+  const {right,up}=basis(view)
+  const normal=new V().crossVectors(enter,leave)
+  return [right.dot(enter),right.dot(leave),right.dot(normal),up.dot(enter),up.dot(leave),up.dot(normal)]
+}
+
 // Give a completely flat silhouette the same small tilt as its gallery
 // picture. A layered shape needs its exact card angle to keep the folds aligned.
 export function displayView(parts:Piece[], view:View):View {

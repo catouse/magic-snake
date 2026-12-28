@@ -1,14 +1,19 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { chromium, webkit } from 'playwright'
 import type { Page } from 'playwright'
 import { playable, stepCount } from '../src/data/catalog.ts'
 import { turnView } from '../src/model/guide.ts'
+import { replay } from '../src/model/collision.ts'
+import { targetShape } from '../src/model/match.ts'
 import { endPose } from '../src/model/play.ts'
-import { COUNT, geometry, locate, SHORT_COUNT } from '../src/model/snake.ts'
+import { COUNT, geometry, locate, SHORT_COUNT, vertices } from '../src/model/snake.ts'
 import type { Move, Turn } from '../src/model/snake.ts'
-import { basis, PLAY_VIEW } from '../src/model/view.ts'
-import { backup, emptyLibrary } from '../src/storage.ts'
-import type { Session } from '../src/storage.ts'
+import { basis, bestView, cameraDistance, displayView, framing, PLAY_VIEW, rulerView } from '../src/model/view.ts'
+import type { View } from '../src/model/view.ts'
+import { projection } from '../src/view/draw.ts'
+import { backup, emptyLibrary, restore } from '../src/storage.ts'
+import type { Library, Session } from '../src/storage.ts'
 import { fixture } from './fixture.ts'
 
 const landscape={width:1133,height:744}, portrait={width:744,height:1133}
@@ -26,9 +31,9 @@ async function picture(p:Page,name:string) {
   await p.evaluate(async()=>Promise.all(Array.from(document.images,i=>i.decode())))
   await p.screenshot({path:shots+'/'+p.context().browser()!.browserType().name()+'-'+name+'.png',scale:'css',animations:'disabled'})
 }
-function direction(moves:Move[],[j,d]:Move,guided=false,size=COUNT){
+function direction(moves:Move[],[j,d]:Move,guided=false,size=COUNT,initial:View=PLAY_VIEW){
   const parts=geometry(endPose(moves,size))
-  const view=guided?turnView(parts,[j,d]):PLAY_VIEW
+  const view=guided?turnView(parts,[j,d]):initial
   return arrows[(parts[j].enter.dot(basis(view).normal)<-1e-6)===(d>0)?1:0]
 }
 function clicks(moves:Move[]):Move[]{
@@ -237,6 +242,7 @@ async function physicalAndDigital(page:Page){
     if(i<4)await seen(page,'第 '+(i+2)+' / 5 步')
   }
   await seen(page,'鱼拼好啦！')
+  await button(page,'改一改').waitFor()
   await picture(page,'fish-done')
   await tap(page,'回首页')
   await seen(page,'第 3 / 5 步')
@@ -244,6 +250,7 @@ async function physicalAndDigital(page:Page){
   await tap(page,'查看全部步骤')
   await tap(page,'第 5 步')
   await tap(page,'我拼好啦')
+  assert.equal(await button(page,'改一改').count(),0)
   await tap(page,'回到图鉴')
   await tap(page,'闯关')
   await seen(page,'已拼好 1 / 72')
@@ -331,14 +338,17 @@ async function freePlay(page:Page){
   await tap(page,'返回')
   console.log('Free order, blocked sweep, restart, reference, hints and challenge resume passed')
 }
-async function restoreProgress(page:Page,progress:Session[]){
+async function loadLibrary(page:Page,library:Library){
   await tap(page,'本机与备份')
-  const buffer=Buffer.from(backup({...emptyLibrary(),progress}))
+  const buffer=Buffer.from(backup(library))
   await page.locator('input[type=file]').setInputFiles({name:'screen.json',mimeType:'application/json',buffer})
   await tap(page,'确认覆盖并恢复')
   await seen(page,'已恢复备份。')
   await tap(page,'关闭')
   await page.reload()
+}
+async function restoreProgress(page:Page,progress:Session[]){
+  await loadLibrary(page,{...emptyLibrary(),progress})
   await page.locator('.home-actions .primary').tap()
 }
 
@@ -475,9 +485,235 @@ async function advanced(page:Page){
   await picture(page,'pair-ready')
   await tap(page,'合起来')
   await seen(page,'火箭拼好啦！')
+  assert.equal(await button(page,'改一改').count(),0)
   await picture(page,'blue-rocket')
   await tap(page,'回首页')
   console.log('Second-click collision, alternate sword, short ruler, saved assembly and blue rocket passed')
+}
+
+async function exported(page:Page){
+  await tap(page,'本机与备份')
+  const [download]=await Promise.all([page.waitForEvent('download'),tap(page,'导出备份')])
+  const result=restore(await readFile(await download.path(),'utf8'))
+  await tap(page,'关闭')
+  return result
+}
+
+async function checkRemixes(page:Page){
+  const rail=page.locator('.editor .locator')
+  const selected=async(j:number)=>assert.equal(await rail.getAttribute('aria-label'),'从深蓝端数第 '+j+' 道缝')
+  const chooseJoint=async(j:number)=>{
+    const box=(await rail.boundingBox())!
+    await rail.tap({position:{x:box.width*(j+1)/38,y:box.height/2}})
+    await selected(j)
+  }
+  const action=async(name:string)=>{
+    await tap(page,name)
+    await page.locator('.editor .turn-arcs button:enabled').first().waitFor()
+  }
+  const save=async(name:string)=>{
+    await tap(page,'另存为新作品')
+    await page.getByRole('textbox',{name:'作品名'}).fill(name)
+    await tap(page,'保存')
+    await page.getByRole('dialog',{name,exact:true}).waitFor()
+    await button(page,'实物跟拼').waitFor()
+  }
+  const layout=async(label:string)=>{
+    for(const scheme of ['dark','light'] as const){
+      await page.emulateMedia({colorScheme:scheme})
+      for(const size of [small,narrow,portrait,landscape]){
+        await page.setViewportSize(size)
+        const keys=page.locator('.success .pair button, .editor button, .preview .remix, .preview .play-choices button')
+        await page.evaluate(()=>new Promise<void>(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))))
+        const clipped=await keys.evaluateAll(items=>items.filter(key=>{
+          const r=key.getBoundingClientRect()
+          return r.x< -1 || r.y< -1 || r.right>innerWidth+1 || r.bottom>innerHeight+1 || r.width<44 || r.height<44 ||
+            key.scrollWidth>key.clientWidth+1 || !key.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+        }).map(key=>[key.textContent || key.getAttribute('aria-label'),key.clientWidth,key.clientHeight]))
+        await picture(page,label+'-'+scheme+'-'+size.width)
+        assert.deepEqual(clipped,[],label+' '+scheme+' '+size.width)
+        if(label==='remix-fish')assert.ok(await page.locator('.editor h1').evaluate(h=>h.scrollWidth<=h.clientWidth+1))
+      }
+    }
+  }
+  // Restore at the last landing, as if the app closed during that animation.
+  const fish=byId('card-1'),id=fish.id
+  const other:Session[]=[{id,mode:'challenge',turns:[[18,1]]},{id,mode:'learn',step:3}]
+  await restoreProgress(page,[{id,mode:'practice',turns:clicks(fish.moves)},...other])
+  await seen(page,'鱼拼好啦！')
+  await layout('remix-win')
+  await tap(page,'改一改')
+  await selected(18)
+  await layout('remix-fish')
+  assert.ok(await button(page,'撤销').isDisabled() && await button(page,'另存为新作品').isDisabled())
+  await chooseJoint(6)
+  for(const name of arrows){
+    await action(name)
+    await seen(page,'这里两边都挡住了，换一道缝试试')
+  }
+  const pose=endPose(fish.moves),pieces=targetShape(pose)(pose)!
+  const view=rulerView(pieces[0],displayView(pieces,fish.view))
+  const fishTurn=(joint:number)=>direction(fish.moves,[joint,1],false,COUNT,view)
+  await chooseJoint(1)
+  await action(fishTurn(1))
+  await chooseJoint(6)
+  await action(arrows[0])
+  await seen(page,'这里两边都挡住了，换一道缝或撤销')
+  await action('撤销')
+  await chooseJoint(6)
+  await action(arrows[0])
+  await seen(page,'这里两边都挡住了，换一道缝试试')
+  await action('重做')
+  await action('撤销')
+  await chooseJoint(2)
+  await action(fishTurn(2))
+  assert.ok(await button(page,'重做').isDisabled())
+  await tap(page,'重来')
+  await tap(page,'重新开始')
+  await selected(18)
+  assert.ok(await button(page,'撤销').isDisabled() && await button(page,'重做').isDisabled())
+  await tap(page,'返回')
+  await seen(page,'鱼拼好啦！')
+  await tap(page,'改一改')
+  await chooseJoint(3)
+  await action(fishTurn(3))
+  await action(fishTurn(3))
+  await save('小飞鱼')
+  await layout('remix-preview')
+  await tap(page,'改一改')
+  await selected(3)
+  await action(arrows[0])
+  await tap(page,'返回')
+  await tap(page,'离开')
+  await page.getByRole('dialog',{name:'小飞鱼'}).waitFor()
+  await tap(page,'改一改')
+  await selected(3)
+  const original:Move[]=[...fish.moves,[3,1],[3,1]]
+  await action(direction(original,[3,-1],false,COUNT,bestView(endPose(original))))
+  await save('小飞鱼二号')
+  await tap(page,'关闭')
+  const saved=await exported(page)
+  assert.deepEqual(saved.progress,other)
+  assert.deepEqual(saved.completed,[id])
+  assert.equal(saved.works.length,2)
+  assert.deepEqual(saved.works[1].moves,original)
+  assert.deepEqual(replay(saved.works[0].moves),endPose([...original,[3,-1]]))
+  await loadLibrary(page,saved)
+  await tap(page,'本机与备份')
+  const bad=backup({...saved,works:[{...saved.works[0],view:[0,0,0,0,0,0]}]})
+  await page.locator('input[type=file]').setInputFiles({name:'bad.json',mimeType:'application/json',buffer:Buffer.from(bad)})
+  await seen(page,'备份内容不完整或版本不支持，原来的记录已保留。')
+  await tap(page,'关闭')
+  assert.deepEqual(await exported(page),saved)
+  await checkCopies(page,saved)
+  console.log('Fish remix, blocked undo boundary, redo branch, new copies, offline restore and corrupt backup passed')
+  for(const id of ['card-4','square','card-2','rocket']){
+    const model=byId(id)
+    const turns=id==='card-2'?flipped(model.moves):clicks(model.moves)
+    const pose=endPose(turns),pieces=targetShape(endPose(model.moves))(pose)!
+    const angle=rulerView(pieces[0],displayView(pieces,model.view))
+    const [j,d]=turns.at(-1)!, undo:Move=[j,d===1?-1:1]
+    const base={id:'work-base',name:'原作',moves:model.moves,view:bestView(endPose(model.moves))}
+    await loadLibrary(page,{works:[base],progress:[{id,mode:'challenge',turns}],
+      completed:id==='rocket'?playable.map(m=>m.id):[]})
+    await page.locator('.home-actions .primary').tap()
+    await seen(page,model.name+'拼好啦！')
+    if(id==='rocket')assert.equal(await button(page,'再拼一个').count(),0)
+    await tap(page,'改一改')
+    await selected(j)
+    const turn=(m:Move)=>direction(turns,m,false,COUNT,angle)
+    if(id==='card-4'){
+      await chooseJoint(9)
+      for(const d of [1,-1] as const){
+        await action(turn([9,d]))
+        await seen(page,'这里两边都挡住了，换一道缝试试')
+        await checkContact(page,turns,angle,d===1?[5,10]:[6,12])
+        await picture(page,'remix-stairs-'+d)
+      }
+      await chooseJoint(j)
+    }
+    const frame=()=>page.locator('.editor .stage canvas[role=img]').evaluate((el:HTMLCanvasElement)=>el.toDataURL())
+    const originalFrame=await frame()
+    await action(turn(undo))
+    assert.ok(await button(page,'撤销').isEnabled())
+    if(id==='rocket'){
+      await tap(page,'返回')
+      await tap(page,'离开')
+      await tap(page,'回首页')
+      continue
+    }
+    if(id==='card-2'){
+      await action('撤销')
+      await selected(j)
+      assert.ok(await frame()===originalFrame,'undo restores the original seam and grip')
+      await picture(page,'remix-blue-tip')
+      await action('重做')
+      const before=await frame()
+      const box=(await page.locator('.editor .stage').boundingBox())!
+      await page.mouse.move(box.x+200,box.y+120)
+      await page.mouse.down()
+      await page.mouse.move(box.x+276,box.y+162,{steps:6})
+      await page.mouse.up()
+      assert.ok(await frame()!==before,'the projected seam follows the drag')
+    }
+    await save('新作品')
+    await tap(page,'关闭')
+    await page.reload()
+    const copies=await exported(page)
+    assert.equal(copies.works.length,2)
+    assert.deepEqual(copies.works[1].moves,model.moves)
+    const result=endPose([...turns,undo]),copy=copies.works[0]
+    assert.deepEqual(replay(copy.moves),result,model.name)
+    const auto=bestView(result)
+    if(id==='card-2'){
+      assert.notDeepEqual(copy.view,auto)
+      assert.notDeepEqual(copy.view,angle)
+    }else assert.ok(copy.view.every((v,i)=>v===auto[i]))
+    await loadLibrary(page,copies)
+    assert.deepEqual(await exported(page),copies)
+    await checkCopies(page,copies)
+  }
+  console.log('Actual stair contacts, square framing, blue sword, saved angles and all-complete adaptation passed')
+}
+
+// In an unzoomed editor, check for the orange strokes around the two
+// specified pieces, independently of the direction used to probe clearance.
+async function checkContact(page:Page,moves:Move[],view:View,indices:number[]){
+  const canvas=page.locator('.editor .stage canvas[role=img]')
+  const {width,height}=await canvas.evaluate(el=>({width:el.clientWidth,height:el.clientHeight}))
+  const parts=geometry(endPose(moves)),points=parts.flatMap(vertices)
+  const distance=cameraDistance(points),frame=framing(points,view,distance)
+  const scale=Math.min((width-56)/frame.width,(height-46)/frame.height)
+  const {project}=projection({view,origin:frame.center,distance,scale,width,height})
+  const centers=indices.map(i=>{
+    const part=parts[i-1]
+    const {x,y}=project(part.center.clone().addScaledVector(part.leave,1/6).addScaledVector(part.enter,-1/6))
+    return {x,y}
+  })
+  const hits=await canvas.evaluate((c:HTMLCanvasElement,{centers,radius})=>{
+    const {data}=c.getContext('2d')!.getImageData(0,0,c.width,c.height)
+    const hits=[0,0]
+    for(let k=0;k<data.length;k+=4)if(data[k]===179 && data[k+1]===70 && data[k+2]===19){
+      const x=(k/4%c.width)*c.clientWidth/c.width,y=Math.floor(k/4/c.width)*c.clientHeight/c.height
+      centers.forEach((p,i)=>{if(Math.abs(Math.hypot(x-p.x,y-p.y)-radius)<3)hits[i]++})
+    }
+    return hits
+  },{centers,radius:Math.max(9,Math.min(scale*.32,36))})
+  assert.ok(hits.every(n=>n>60),'missing collision marks on '+indices+' (orange pixels '+hits+')')
+}
+
+async function checkCopies(page:Page,library:Library){
+  await tap(page,'创作')
+  for(const work of library.works){
+    await tap(page,work.name)
+    await button(page,'改一改').waitFor()
+    await tap(page,'实物跟拼')
+    await tap(page,'查看全部步骤')
+    const n=work.moves.length
+    await tap(page,'第 '+n+' 步')
+    await seen(page,'第 '+n+' / '+n+' 步')
+    await tap(page,'返回')
+  }
 }
 
 async function checkTurntable(page:Page){
@@ -607,10 +843,12 @@ async function catalog(page:Page){
   await page.clock.pauseAt(10000)
   const press=(name:string)=>button(page,name).dispatchEvent('click')
   let clicks=0,steps=0,done=0,hints=0
+  const covered:string[]=[]
   for(const model of playable){
     if(done%5===0)await page.setViewportSize(done%10===0?landscape:portrait)
     await press('全部造型')
     await press(model.name+(model.pair?'，双尺':''))
+    assert.equal(await button(page,'改一改').count(),0)
     await press('屏幕上拼')
     const count=stepCount(model)
     let n=0
@@ -664,6 +902,24 @@ async function catalog(page:Page){
     await page.clock.fastForward(200)
     assert.equal(n,count,model.id)
     assert.equal(await page.locator('.success h2').textContent(),model.name+'拼好啦！')
+    assert.equal(await button(page,'改一改').count(),model.pair?0:1,model.name)
+    if(!model.pair){
+      await press('改一改')
+      assert.equal(await page.locator('.editor .locator').getAttribute('aria-label'),'从深蓝端数第 '+model.moves.at(-1)![0]+' 道缝')
+      const original=page.viewportSize()!
+      for(const size of [small,narrow,portrait,landscape]){
+        await page.setViewportSize(size)
+        const width=await page.locator('.editor .stage').evaluate(el=>el.clientWidth)
+        await page.locator('.editor canvas[role=img][width="'+width+'"]').waitFor()
+        const ok=await page.locator('.editor .turn-arcs button').evaluateAll(keys=>keys.length===2 && keys.every(key=>{
+          const r=key.getBoundingClientRect()
+          return key.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+        }))
+        if(!ok)covered.push(model.name+' '+size.width)
+      }
+      await page.setViewportSize(original)
+      await press('返回')
+    }
     await press('回首页')
     steps+=n
     done++
@@ -673,13 +929,14 @@ async function catalog(page:Page){
   assert.equal(steps,1775)
   assert.equal(clicks,2358)
   assert.equal(hints,876)
+  assert.deepEqual(covered,[],'both turn buttons must be reachable on single-ruler wins')
   await page.clock.resume()
   await page.reload()
   await tap(page,'闯关')
   await seen(page,'已拼好 72 / 72')
   await page.locator('.awards button').last().tap()
   assert.equal(await page.locator('.section-head .meta').textContent(),'6 / 6')
-  console.log(done,'screen tutorials,',steps,'steps,',hints,'counting cues,',clicks,'clicks and both sets of achievements passed')
+  console.log(done,'screen tutorials,',steps,'steps,',hints,'counting cues,',clicks,'clicks, 72 remix screens at four sizes and both sets of achievements passed')
 }
 
 const full=process.argv.includes('--catalog')
@@ -702,6 +959,7 @@ for(const engine of full?[chromium]:[chromium,webkit]){
     else {
       await physicalAndDigital(page)
       await freePlay(page)
+      await checkRemixes(page)
       await checkBookmarks(page)
       await advanced(page)
       await checkTurntable(page)

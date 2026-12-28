@@ -291,9 +291,16 @@ export function Stage(props: StageProps) {
       const tag=project(gripPoint(parts,joint))
       const large=latest.current.editor && w>=600 && scale>=65
       const radius=large?20:15
-      const labelX=clamp(tag.x-26,radius*2+4,w-radius*2-4)
+      let labelX=clamp(tag.x-26,radius*2+4,w-radius*2-4)
       const offset=(latest.current.editor ? above ? 1 : -1 : tag.y<middle.y?-1:1)*Math.max(43,scale*.85)
       let labelY=clamp(tag.y+offset,radius+3,h-radius-3)
+      // A completed shape can put the held piece directly above the
+      // selected hinge. Keep the grip label clear of the seam itself.
+      if(latest.current.editor && !near && Math.abs(labelX-middle.x)<radius*2+8 && Math.abs(labelY-middle.y)<radius+8){
+        const y=middle.y+(above?1:-1)*(radius+12)
+        if(y>=radius+3 && y<=h-radius-3)labelY=y
+        else labelX=middle.x+(middle.x>w/2?-1:1)*(radius*2+12)
+      }
       if (aligned && !near) {
         // Only use the stationary side, so the label never chases the fold.
         const overlaps=(y:number)=>hits.some((p,i)=>i<joint && Math.abs(p.x-labelX)<29+scale*.6 && Math.abs(p.y-y)<15+scale*.6)

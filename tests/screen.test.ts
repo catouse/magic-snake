@@ -2,13 +2,15 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Vector3 } from 'three'
 import { playable, stepCount } from '../src/data/catalog.ts'
-import { collision, replay } from '../src/model/collision.ts'
+import { collision, replay, simplify } from '../src/model/collision.ts'
+import { lessonSteps } from '../src/model/lesson.ts'
 import { targetShape } from '../src/model/match.ts'
 import { assemble, combine, shape } from '../src/model/pair.ts'
-import { endPose, practiceStep, turnProblem, undoMove, validScreen } from '../src/model/play.ts'
+import { endPose, practiceStep, screenRecipe, turnProblem, undoMove, validScreen } from '../src/model/play.ts'
 import { geometry, next, straight, vertices, COUNT, SHORT_COUNT } from '../src/model/snake.ts'
 import type { Move, Piece, Turn } from '../src/model/snake.ts'
-import { backup, complete, emptyLibrary, hasProgress, restore, saveProgress } from '../src/storage.ts'
+import { basis, bestView, displayView, rulerView } from '../src/model/view.ts'
+import { backup, complete, emptyLibrary, hasProgress, personal, restore, saveProgress } from '../src/storage.ts'
 
 const get=(id:string)=>playable.find(m=>m.id===id)!
 const clicks=(moves:Move[])=>moves.flatMap(([j,d])=>
@@ -171,6 +173,55 @@ test('every reversed route preserves the solid and all six pairs join using the 
     }
   }
   assert.equal(pairs,6)
+})
+
+test('remixing combines only successive clicks on the same seam in the same direction',()=>{
+  const turns=clicks(fish.moves)
+  assert.deepEqual(screenRecipe(turns),fish.moves)
+  assert.equal(turns.length,10)
+  assert.deepEqual(screenRecipe([[5,-1],[5,-1],[5,-1],[5,1],[6,1]]),[[5,-2],[5,-1],[5,1],[6,1]])
+  for(const j of [3,33]){
+    const edits:Move[]=[[j,1],[j,1]]
+    const saved=simplify([...screenRecipe(turns),...edits])
+    assert.deepEqual(saved,[...fish.moves,...edits])
+    assert.deepEqual(replay(saved),endPose([...turns,...edits]))
+  }
+  const stairs=endPose(get('card-4').moves)
+  assert.deepEqual(collision(stairs,[9,1]),[5,10])
+  assert.deepEqual(collision(stairs,[9,-1]),[6,12])
+})
+
+test('every single-ruler win keeps the actual colours and view, can back out one click and replay after restore',()=>{
+  let checked=0
+  for(const m of playable.filter(m=>!m.pair)){
+    const match=targetShape(endPose(m.moves))
+    for(const route of [m.moves,reverse(m.moves)]){
+      const turns=clicks(route)
+      const source=screenRecipe(turns)
+      const pose=endPose(turns),aligned=match(pose)!
+      assert.deepEqual(replay(source),pose,m.id)
+      const display=displayView(aligned,m.view)
+      const view=rulerView(aligned[0],display)
+      const a=basis(display),b=basis(view)
+      geometry(pose).forEach(({center},i)=>{
+        const p=aligned[i].center.clone().sub(aligned[0].center)
+        for(const axis of ['right','up','normal'] as const)
+          assert.ok(Math.abs(p.dot(a[axis])-center.dot(b[axis]))<1e-7,m.id+' piece '+i)
+      })
+      const undo=undoMove(turns.at(-1)!)
+      assert.equal(source.at(-1)![0],undo[0])
+      assert.equal(collision(pose,undo),null,m.id)
+      const result=next(pose,undo)
+      const original={id:'work-1',name:m.name,moves:source,view}
+      const copy={id:'work-2',name:'改一改',moves:simplify([...source,undo]),view:bestView(result)}
+      const saved=restore(backup({...emptyLibrary(),works:[original,copy]}))
+      assert.deepEqual(saved.works[0].moves,original.moves)
+      assert.ok(saved.works[0].view.every((v,i)=>v===view[i]),m.id)
+      assert.deepEqual(lessonSteps(personal(saved.works[1])).at(-1)!.pose,result,m.id)
+      checked++
+    }
+  }
+  assert.equal(checked,144)
 })
 
 test('physical, guided and free bookmarks survive v1 import and v2 export, and light up just once',()=>{

@@ -1,10 +1,11 @@
-import { useState } from 'preact/hooks'
-import { ArrowRight, Award, Check, ChevronRight, CirclePlay, Image, Rotate3D, Shapes, Trophy } from 'lucide-preact'
+import { useRef, useState } from 'preact/hooks'
+import { ArrowRight, Award, Check, ChevronRight, CirclePlay, Image, Pencil, Rotate3D, Shapes, Trophy } from 'lucide-preact'
 import { catalog, playable } from '../data/catalog.ts'
 import type { Model } from '../data/catalog.ts'
 import { frames } from '../model/snake.ts'
 import { PlayChoices, screenStart } from './Home.tsx'
 import type { Piece } from '../model/snake.ts'
+import type { View } from '../model/view.ts'
 import type { Library, Session } from '../storage.ts'
 import { hasProgress } from '../storage.ts'
 import { Stage } from '../view/Stage.tsx'
@@ -17,12 +18,15 @@ interface Props {
   resume: (p: Session) => void
 }
 
-export function Preview({ model:m, library, resume, choose, close, challenge }: Props & {model: Model,close:()=>void,challenge:boolean}) {
+type Remix = (view?:View)=>void
+export function Preview({ model:m, library, resume, choose, close, challenge, remix }: Props & {model: Model,close:()=>void,challenge:boolean,remix?:Remix}) {
   const [original, setOriginal]=useState(false)
+  const angle=useRef<View>()
   const variant=m.pair && playable.find(other=>other.variantOf===m.id)
   const source=m.variantOf ? catalog.find(item=>item.id===m.variantOf) : m.card ? m : undefined
   return <Dialog label={m.name} onClose={close} className="preview">
     <div class="heading"><h2>{m.name}</h2><Stars n={m.level}/>
+      {remix && <button class="tool remix" onClick={()=>remix(angle.current)}><Pencil/>改一改</button>}
       {source&&<button class="tool" onClick={()=>setOriginal(!original)}>
         {original?<><Rotate3D/>看立体图</>:<><Image/>{m.variantOf?'对照 '+source.card+' 号原卡':'看原卡'}</>}
       </button>}
@@ -37,7 +41,8 @@ export function Preview({ model:m, library, resume, choose, close, challenge }: 
         </figure>
       </div>
     </> : original && source ? <Art model={source} reference/> :
-      <Stage pose={frames(m.moves).at(-1)!} pair={m.pair} view={m.view} tiltFlat={!m.personal} label={m.name}/>}
+      <Stage pose={frames(m.moves).at(-1)!} pair={m.pair} view={m.view} tiltFlat={!m.personal} label={m.name}
+        onView={v=>angle.current=v}/>}
     {original && (m.variantOf || m.pair) && <p class="variant-note">{m.note}</p>}
     <PlayChoices model={m} resume={resume} library={library} context={challenge?'quest':'gallery'}/>
     {variant && <button class="variant" onClick={()=>choose(variant)}>
@@ -146,13 +151,16 @@ export function Quest({library,choose,resume}:Props) {
   </main>
 }
 
-export function Success({ model, library, home, again, pieces }: { model: Model, library: Library, home:()=>void, again:Choose, pieces?:Piece[] }) {
+export function Success({ model, library, home, again, pieces, remix }: { model: Model, library: Library, home:()=>void, again:Choose, pieces?:Piece[], remix?:Remix }) {
   const next=(model.pair ? pairs : journey).find(m=>!library.completed.includes(m.id))
+  const angle=useRef<View>()
   return <Dialog label="拼好啦" className="success" onClose={home}>
     <div class="celebrate"><Trophy/><h2>{model.name}拼好啦！</h2></div>
-    {pieces?<Stage pose={[]} pieces={pieces} view={model.view} tiltFlat={!model.personal} label={model.name+'作品'}/>:<Art model={model}/>}
+    {pieces?<Stage pose={[]} pieces={pieces} view={model.view} tiltFlat={!model.personal} label={model.name+'作品'}
+      onView={v=>angle.current=v}/>:<Art model={model}/>}
     <div class="pair">
-      <button class="secondary" onClick={home}>{pieces?'回首页':'回到图鉴'}</button>
+      <button class={remix && next?'link':'secondary'} onClick={home}>{pieces?'回首页':'回到图鉴'}</button>
+      {remix && <button class={'remix '+(next?'secondary':'primary')} onClick={()=>remix(angle.current)}><Pencil size={18}/>改一改</button>}
       {next && <button class="primary" onClick={()=>again(next)}>再拼一个<ChevronRight/></button>}
     </div>
   </Dialog>

@@ -43,6 +43,19 @@ export function endPose(moves:Move[], size=COUNT) {
   return moves.reduce((pose,move)=>next(pose,move),straight(size))
 }
 
+// Screen history is one click per quarter-turn. A tutorial may show two
+// matching clicks as one half turn, but must keep the actual swept path.
+export function screenRecipe(turns:Move[]):Move[] {
+  const moves:Move[]=[]
+  for(const click of turns){
+    const [j,d]=click, last=moves.at(-1)
+    if(last && last[0]===j && last[1]===d && Math.abs(d)===1)
+      moves[moves.length-1]=[j,d>0?2:-2]
+    else moves.push(click)
+  }
+  return moves.length===turns.length || replay(moves) ? moves : turns.slice()
+}
+
 export function validScreen(model:Model, p:ScreenProgress) {
   function check(turns:Move[], recipe:Move[], size:number, finished:boolean) {
     if(!Array.isArray(turns) || !turns.every(t=>Array.isArray(t) && t.length===2 &&

@@ -66,6 +66,21 @@
 .demo p{text-align:center;font-size:18px;font-weight:650;margin:0}
 .preview .sheet>.primary{width:100%}
 .editor .playbar{max-width:380px}
+/* A finished model can put the active hinge in any corner. Keep the
+   view controls outside the editor canvas, beside or below the title. */
+.editor .lesson-head{padding-right:210px}
+.editor .view-tools{
+  position:fixed;top:calc(max(14px,env(safe-area-inset-top)) + 3px);
+  right:calc(max(0px,(100vw - 1400px)/2) + max(20px,env(safe-area-inset-right)))
+}
+@media(max-width:700px){
+  .editor .lesson-head{padding-right:180px}
+  .editor .view-tools{top:calc(max(10px,env(safe-area-inset-top)) + 3px);right:10px}
+}
+@media(max-width:549px){
+  .editor .lesson-head{padding-right:0;margin-bottom:58px}
+  .editor .view-tools{top:calc(max(10px,env(safe-area-inset-top)) + 54px)}
+}
 @media(min-width:850px){
   .screen-play .lesson-head{padding-right:clamp(270px,24vw,350px)}
   .screen-play{position:relative}
@@ -122,6 +137,9 @@
 @media(min-width:520px) and (max-width:849px) and (max-height:610px) and (orientation:landscape){
   .screen-play:has(.board) .lesson-head:has(.step-text){padding-right:184px}
   .timeline~.board .view-tools{position:fixed;top:6px;right:12px;bottom:auto}
+}
+@media(min-width:550px) and (max-height:610px) and (orientation:landscape){
+  .editor .view-tools{top:6px}
 }
 @media(max-height:610px) and (orientation:landscape){
   .screen-play{padding:6px 12px}

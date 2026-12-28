@@ -337,6 +337,8 @@ dialog::backdrop{background:#19353460;backdrop-filter:blur(5px)}
   .tool svg,.step-button svg{width:17px}
   .mode-label{font-size:14px}
   .circle{width:41px;min-height:41px;height:41px}
+  .editor .circle{width:44px;height:44px}
+  .editor .lesson-head .tool{min-width:46px}
   .circle svg{width:21px}
   .playbar{gap:7px}
   .playbar button,.pair button{font-size:16px;padding:0 8px;gap:4px;min-height:55px;border-radius:14px}
@@ -401,6 +403,7 @@ dialog::backdrop{background:#19353460;backdrop-filter:blur(5px)}
   .tile-label .stars{gap:0}
 }
 @media(max-width:365px){
+  .editor .lesson-head .tool svg{display:none}
   .lesson-head:has(.speed) .step-button svg,.sheet:has(.pair-info) .stars{display:none}
   .lesson-head:has(.speed) h1{font-size:16px}
   .playback button:first-child svg,.playback button:last-child svg{display:none}
