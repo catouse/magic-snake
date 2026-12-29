@@ -37,6 +37,18 @@ test('export and restore the complete library into an empty collection', () => {
   assert.equal(find(restored,'card-35'),undefined)
 })
 
+test('card 35 keeps the inferred ring and crown separate through backup and completion', () => {
+  const ring=find(sample,'card-35a')!, crown=find(sample,'card-35b')!
+  assert.deepEqual([ring,crown].map(m=>[m.card,m.name,m.inferred,stepCount(m)]),[
+    [35,'戒指',true,19],[35,'王冠',true,13]
+  ])
+  const progress=saveProgress(sample,{id:ring.id,mode:'learn',step:5})
+  const done=complete(saveProgress(progress,{id:crown.id,mode:'learn',step:13}),crown.id)
+  const restored=restore(backup(done))
+  assert.deepEqual(restored.progress,progress.progress)
+  assert.deepEqual(restored.completed,[...sample.completed,crown.id])
+})
+
 test('reject corrupt backups and unsupported records before any replacement', () => {
   assert.throws(()=>restore('{无效'))
   const bad=[

@@ -4,17 +4,17 @@
 
 给 7～10 岁孩子的魔尺玩具。可以在屏幕上扭动彩色亚克力魔尺，也可以拿着弥鹿 MiDeer MD2429 对照跟拼。第一次打开就能选 **1 号「鱼」**，5 步拼完。熟悉后试试 **11 号「恐龙」**。
 
-[首页](docs/previews/home.png)　[找接缝](docs/previews/find.png)　[转两格](docs/previews/turn.png)　[接着拼](docs/previews/continue.png)　[分步动画](docs/previews/learn.png)　[数接缝](docs/previews/seams.png)　[双图卡和缺卡](docs/previews/archive.png)　[对照原卡](docs/previews/compare.png)　[双尺分色图](docs/previews/clue.png)　[双尺合拢](docs/previews/slide.png)　[自由创作](docs/previews/editor.png)
+[首页](docs/previews/home.png)　[找接缝](docs/previews/find.png)　[转两格](docs/previews/turn.png)　[接着拼](docs/previews/continue.png)　[分步动画](docs/previews/learn.png)　[数接缝](docs/previews/seams.png)　[双图卡](docs/previews/archive.png)　[对照原卡](docs/previews/compare.png)　[双尺分色图](docs/previews/clue.png)　[双尺合拢](docs/previews/slide.png)　[自由创作](docs/previews/editor.png)
 
 | 图鉴 | 当前内容 |
 | --- | --- |
-| 全部卡片 | 42 个卡号，41 张实拍，35 号保留「缺失」 |
-| 单尺随卡教程 | 35 张卡的 38 幅图案，含全部一至三星图案 |
+| 全部卡片 | 42 张，含 41 张实拍卡和 35 号推算版 |
+| 单尺随卡教程 | 1 至 36 号共 40 个造型，33 至 36 号每张卡有两个独立教程 |
 | 双尺随卡教程 | 37 至 42 号，36 段和 24 段各一把。6 套共 215 步，每套另有单尺改编版 |
 | 拓展造型 | 23 个改编版和 11 个新造型，含小猫、长颈鹿、蝴蝶、星星 |
-| 可跟练合计 | 72 套单尺、6 套双尺，共 78 套、1,775 步 |
+| 可跟练合计 | 74 套单尺、6 套双尺，共 80 套、1,807 步 |
 
-原卡只有成品图。跟练路线由照片中的轮廓、配色和连接关系推导，背面排法可能不唯一。8 号的名字根据反光处的英文 Frog 和中文笔画识读为「青蛙」。33、34、36 号每张卡的两幅图案分开记录。
+35 号的[戒指](public/shapes/card-35a.webp)（19 步）和[王冠](public/shapes/card-35b.webp)（13 步）按名称推算，造型和配色待原图核对。其余卡片只有成品图，跟练路线由照片中的轮廓、配色和连接关系推导，背面排法可能不唯一。8 号的名字根据反光处的英文 Frog 和中文笔画识读为「青蛙」。
 
 [逐卡核对清单](docs/cards.md)包括原图、缩略图、步数、改编差异和双尺分色图。[验收记录](docs/verification.md)区分软件检查、实物试拼、孩子独立操作和 iPad mini 实机测试。
 

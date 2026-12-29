@@ -744,23 +744,27 @@ async function run(engine:typeof chromium) {
     const opening=await page.evaluate(()=>Math.round(performance.now()))
     await checkAppearance(page,name)
     await tap(page,'全部造型')
+    for (const shape of ['戒指','王冠']) assert.equal(await button(page,shape).locator('.number').innerText(),'35 · 推算版')
     await tap(page,'按卡号找')
-    await visible(page,'缺失')
+    await visible(page,'共 42 张')
     await waitForImages(page)
     assert.equal(await page.locator('.archive > *').count(),42)
-    await page.locator('.missing').scrollIntoViewIfNeeded()
-    for (const viewport of [landscape,{width:375,height:812},portrait]) {
+    const card35=page.locator('.archive > *').nth(34)
+    assert.equal(await card35.locator('.number').innerText(),'35 · 推算版')
+    assert.deepEqual(await card35.locator('button b').allTextContents(),['戒指','王冠'])
+    for (const viewport of [landscape,{width:320,height:568},{width:375,height:812},portrait]) {
       await page.setViewportSize(viewport)
       const clipped=await page.locator('.archive .double').evaluateAll(cards=>cards.flatMap(card=>{
         const box=card.getBoundingClientRect()
-        return Array.from(card.querySelectorAll('b, .tag')).filter(label=>{
+        return Array.from(card.querySelectorAll('b, .number, .stars')).filter(label=>{
           const r=label.getBoundingClientRect()
-          return r.bottom>box.bottom || r.top<box.top || r.height<14
+          return r.bottom>box.bottom || r.top<box.top || r.left<box.left || r.right>box.right || r.height<(label.matches('.stars')?12:14) ||
+            (label.matches('.number') && r.height>24)
         }).map(label=>label.textContent)
       }))
       assert.deepEqual(clipped,[],'double card caption clipping at '+viewport.width)
     }
-    await page.locator('.missing').scrollIntoViewIfNeeded()
+    await page.locator('.archive > *').last().scrollIntoViewIfNeeded()
     await picture(page,name+'-archive')
     await tap(page,'剑')
     await button(page,'实物跟拼').waitFor()

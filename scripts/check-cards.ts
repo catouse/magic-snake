@@ -7,32 +7,32 @@ import { replay } from '../src/model/collision.ts'
 import { basis } from '../src/model/view.ts'
 
 const numbered=catalog.filter(m=>m.card)
-const originals=playable.filter(m=>m.card)
+const photographed=numbered.filter(m=>!m.inferred)
 const pairs=numbered.filter(m=>m.pair)
 const extra=playable.filter(m=>!m.card)
 const variants=extra.filter(m=>m.variantOf)
 const cards=Array.from({length:42},(_,i)=>i+1)
-const expected=cards.filter(n=>n!==35)
-const multiple=[33,34,36]
+const multiple=[33,34,35,36]
 const art=(list: Model[])=>list.map(m=>m.id+'.webp').sort()
 assert.equal(new Set(catalog.map(m=>m.id)).size,catalog.length)
-assert.equal(numbered.length,44)
+assert.equal(numbered.length,46)
+assert.deepEqual(numbered.filter(m=>m.inferred).map(m=>m.id),['card-35a','card-35b'])
 assert.equal(new Set(variants.map(m=>m.variantOf)).size,variants.length)
 for(const item of variants)assert.ok(numbered.some(m=>m.id===item.variantOf),item.name)
-assert.deepEqual([...new Set(numbered.map(m=>m.card))],expected)
+assert.deepEqual([...new Set(numbered.map(m=>m.card))],cards)
 assert.deepEqual((await readdir('public/cards')).filter(s=>s.endsWith('.webp')).sort(),
-  art(numbered).map(s=>s.slice(5)))
+  art(photographed).map(s=>s.slice(5)))
 assert.deepEqual((await readdir('public/shapes')).filter(s=>s.endsWith('.webp')).sort(),art(playable))
 assert.deepEqual(pairs.map(m=>m.card),[37,38,39,40,41,42])
 assert.deepEqual((await readdir('public/clues')).filter(s=>s.endsWith('.webp')).sort(),art(pairs).map(s=>s.slice(5)))
 
-const summary='随卡共 42 个卡号，拍到 41 张卡、44 个造型。'+
-  '随卡教程中有 '+(originals.length-pairs.length)+' 个单尺造型、'+pairs.length+' 个双尺造型。'+
+const summary='图鉴共 42 张卡，含 41 张实拍卡和 35 号推算版。'+
+  '随卡教程中有 '+(numbered.length-pairs.length)+' 个单尺造型、'+pairs.length+' 个双尺造型。'+
   '另有 '+variants.length+' 个单尺改编教程和 '+(extra.length-variants.length)+' 个新造型。合计 '+playable.length+' 个教程、'+playable.reduce((n,m)=>n+stepCount(m),0)+' 步。'
 const lines=[
   '# 36 段魔尺图鉴核对清单','',summary,'',
-  '按 IMG_3518 的卡号与星级编排。33、34、36 号各有两幅成品图，分别记录。原卡没有步骤。'+
-  '随卡教程根据轮廓、色序和连接关系推导，隐藏部分可能存在多种排法。点击造型名称可查看原照片局部，点击步数或改编名称可查看模型缩略图。','',
+  '按 IMG_3518 的卡号与星级编排。33 至 36 号每张卡的两个造型分别记录。35 号暂无原图，戒指和王冠按名称推算，造型和配色待核对。','',
+  '其余 44 幅原卡图案只有成品图，拼法根据轮廓、色序和连接关系推导，隐藏部分可能存在多种排法。点击带链接的造型名称可查看原照片局部，点击步数或改编名称可查看模型缩略图。','',
   '在「全部卡片」里打开 37 至 42 号，可选择双尺教程或单把 36 段的改编版。改编版的配色或外形有调整，具体差异见[拓展造型](#拓展造型)。','',
   '从 IMG_3523、IMG_3524、IMG_3526 核对三面颜色。按深蓝端到绿色端排列，36 段有 35 道缝。'+
   '每条可用路线均从直尺出发，按顺序回放，并检查关节转动过程中的相撞。允许表面贴合，回折时按[关节活动余量](verification.md#几何和视角)建模。','',
@@ -42,7 +42,7 @@ const lines=[
   '| --- | --- | --- | --- | --- | --- |'
 ]
 function row(m: Model){
-  const name=m.card?'['+m.name+'](../public/cards/'+m.id.slice(5)+'.webp)':m.name
+  const name=m.inferred ? m.name+'（推算版）' : m.card?'['+m.name+'](../public/cards/'+m.id.slice(5)+'.webp)':m.name
   assert.ok(m.level>=1&&m.level<=4,m.id)
   const alternate=variants.find(item=>item.variantOf===m.id)
   let result='['+stepCount(m)+' 步](../public/shapes/'+m.id+'.webp)'
@@ -59,8 +59,7 @@ function row(m: Model){
 }
 for (const n of cards) {
   const models=numbered.filter(m=>m.card===n)
-  assert.equal(models.length,n===35?0:multiple.includes(n)?2:1,'卡号 '+n)
-  if(n===35)lines.push('| 35 | 缺失 | — | — | 暂未找到原卡。 | — |')
+  assert.equal(models.length,multiple.includes(n)?2:1,'卡号 '+n)
   for(const m of models){
     assert.equal(m.level,n<=11?1:n<=22?2:n<=32?3:4,m.name)
     lines.push(row(m))

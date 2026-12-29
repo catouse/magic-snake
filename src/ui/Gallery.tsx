@@ -9,7 +9,7 @@ import type { View } from '../model/view.ts'
 import type { Library, Session } from '../storage.ts'
 import { hasProgress } from '../storage.ts'
 import { Stage } from '../view/Stage.tsx'
-import { Art, Back, Dialog, LinkButton, Stars, Tile } from './Common.tsx'
+import { Art, Back, CardNumber, Dialog, LinkButton, Stars, Tile } from './Common.tsx'
 import type { Choose } from './Common.tsx'
 
 interface Props {
@@ -27,7 +27,8 @@ export function Preview({ model:m, library, resume, choose, close, challenge, re
   return <Dialog label={m.name} onClose={close} className="preview">
     <div class="heading"><h2>{m.name}</h2><Stars n={m.level}/>
       {remix && <button class="tool remix" onClick={()=>remix(angle.current)}><Pencil/>改一改</button>}
-      {source&&<button class="tool" onClick={()=>setOriginal(!original)}>
+      {m.inferred && <span class="pair-tag">推算版</span>}
+      {source && !source.inferred && <button class="tool" onClick={()=>setOriginal(!original)}>
         {original?<><Rotate3D/>看立体图</>:<><Image/>{m.variantOf?'对照 '+source.card+' 号原卡':'看原卡'}</>}
       </button>}
     </div>
@@ -86,16 +87,17 @@ export function Gallery({library,choose,archive,back}:Omit<Props,'resume'> & {ar
   </main>
 }
 
+const cards:Model[][]=[]
+for(const m of catalog) if(m.card) (cards[m.card-1]??=[]).push(m)
+
 export function Archive({library,choose,back}:Omit<Props,'resume'> & {back:()=>void}) {
   return <main class="main">
-    <div class="section-head"><Back back={back} name="图鉴"/><h1>全部卡片</h1><span class="meta">41 / 42 张</span></div>
+    <div class="section-head"><Back back={back} name="图鉴"/><h1>全部卡片</h1><span class="meta">共 {cards.length} 张</span></div>
     <div class="grid archive">
-      {Array.from({length:42},(_,i)=>{
-        const items=catalog.filter(m=>m.card===i+1)
-        if(!items.length) return <div key={i} class="tile missing"><span class="number">{i+1}</span><span>缺失</span></div>
+      {cards.map((items,i)=>{
         if(items.length===1) return <Tile key={i} model={items[0]} choose={choose} index={i} library={library}/>
         return <section class={'double tone-'+i%8} key={i}>
-          <div class="tile-meta"><span class="number">{i+1}</span><Stars n={items[0].level}/></div>
+          <div class="tile-meta"><CardNumber model={items[0]}/><Stars n={items[0].level}/></div>
           {items.map(m=><button key={m.id} onClick={()=>choose(m)}>
             <Art model={m}/>
             <b>{m.name}{library.completed.includes(m.id)&&<Check size={15}/>}</b>

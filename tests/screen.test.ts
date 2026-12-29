@@ -65,8 +65,8 @@ test('all guided steps split into safe clicks and the second click keeps the sam
     const short=m.pair && walk(m.pair.moves,SHORT_COUNT)
     assert.ok(validScreen(m,{id:m.id,mode:'practice',turns,short}))
   }
-  assert.equal(steps,1775)
-  assert.equal(total,2358)
+  assert.equal(steps,1807)
+  assert.equal(total,2393)
 })
 
 test('a half turn can use either clear path but a blocked second click is caught before the first',()=>{
@@ -221,7 +221,7 @@ test('every single-ruler win keeps the actual colours and view, can back out one
       checked++
     }
   }
-  assert.equal(checked,144)
+  assert.equal(checked,148)
 })
 
 test('physical, guided and free bookmarks survive v1 import and v2 export, and light up just once',()=>{

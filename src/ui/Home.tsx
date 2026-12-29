@@ -81,7 +81,7 @@ export function Home({model,library,resume,select,choose,gallery,paused}:HomePro
         <div class="model-title">
           <h1>{model.name}</h1>
           <Stars n={model.level}/>
-          {model.pair && <span class="pair-tag">双尺</span>}
+          {(model.inferred || model.pair) && <span class="pair-tag">{model.inferred?'推算版':'双尺'}</span>}
           {done && <span class="checked" aria-label="已拼好"><Check/></span>}
         </div>
         <PlayChoices context="home" model={model} library={library} resume={resume}/>

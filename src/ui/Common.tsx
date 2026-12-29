@@ -77,19 +77,24 @@ export function CanvasArt({ pose, view, pair }: { pose: Pose, view: View, pair?:
 
 export function Art({ model, reference = false, eager = false }: { model: Model, reference?: boolean, eager?: boolean }) {
   if (model.personal) return <CanvasArt pose={frames(model.moves).at(-1)!} view={model.view}/>
-  const original = model.card && reference
+  const original = model.card && !model.inferred && reference
   const src = original ? './cards/'+model.id.slice(5)+'.webp' : './shapes/'+model.id+'.webp'
   return <img src={src} loading={eager?"eager":"lazy"} decoding="async" class={'art'+(original?' reference':'')}
-    draggable={false} alt={reference ? model.name+'原卡' : ''}/>
+    draggable={false} alt={original ? model.name+'原卡' : ''}/>
+}
+
+export function CardNumber({ model }: { model: Model }) {
+  return <span class="number">{String(model.card).padStart(2,'0')}{model.inferred?' · 推算版':model.pair?' · 双尺':''}</span>
 }
 
 export function Tile({ model: m, choose, library, index, challenge }: { model: Model, choose: Choose, library: Library, index: number, challenge?:boolean }) {
   const done=library.completed.includes(m.id)
   const started=library.progress.some(p=>p.id===m.id && hasProgress(p) &&
     (challenge ? p.mode==='challenge' : p.mode!=='challenge'))
-  return <button class={'tile tone-'+index%8} onClick={()=>choose(m)} aria-label={m.name+(m.pair?'，双尺':'')+(done?'，已拼好':'')}>
+  return <button class={'tile tone-'+index%8} onClick={()=>choose(m)} aria-label={m.name+(m.pair?'，双尺':'')+(done?'，已拼好':'')}
+    aria-description={m.inferred?'推算版':undefined}>
     <div class="tile-meta">
-      {m.card ? <span class="number">{String(m.card).padStart(2,'0')}{m.pair?' · 双尺':''}</span> : <span class="extra-label">{m.personal?'作品':'拓展'}</span>}
+      {m.card ? <CardNumber model={m}/> : <span class="extra-label">{m.personal?'作品':'拓展'}</span>}
       {done ? <span class="checked"><Check size={17} strokeWidth={3.5}/></span> : started && <span class="started">继续拼</span>}
     </div>
     <Art model={m}/>

@@ -32,7 +32,7 @@ try {
   await page.getByText('换个造型',{exact:true}).waitFor()
   await page.clock.install({time:new Date('2026-05-01T12:00:00Z')})
   await page.clock.pauseAt(new Date('2026-05-01T12:00:10Z'))
-  let steps=0, originals=0, variants=0, rotations=0
+  let steps=0, originals=0, inferred=0, variants=0, rotations=0
   const done=new Set<string>()
   await tap('全部造型')
   const archive=page.locator('.archive > *')
@@ -40,9 +40,20 @@ try {
     if (!await archive.count()) await tap('按卡号找')
     const slot=archive.nth(original.card!-1)
     const member=original.id.slice(-1)
-    if (member==='a' || member==='b') await slot.locator('button').nth(member==='a'?0:1).dispatchEvent('click')
-    else await slot.dispatchEvent('click')
+    const entry=member==='a'||member==='b' ? slot.locator('button').nth(member==='a'?0:1) : slot
+    await entry.dispatchEvent('click')
     assert.equal(await page.locator('dialog h2').innerText(),original.name)
+    if (original.inferred) {
+      assert.equal(await slot.locator('.number').innerText(),'35 · 推算版')
+      const image=entry.locator('img')
+      assert.equal(await image.getAttribute('src'),'./shapes/'+original.id+'.webp')
+      await image.evaluate((img:HTMLImageElement)=>{img.loading='eager';return img.decode()})
+      assert.equal(await page.locator('dialog').getByText('推算版',{exact:true}).count(),1)
+      assert.equal(await page.getByRole('button',{name:'看原卡'}).count(),0)
+      await tap('关闭')
+      inferred++
+      continue
+    }
     let target=original
     await tap('看原卡')
     originals++
@@ -69,6 +80,7 @@ try {
     await tap('关闭')
   }
   assert.equal(originals,44)
+  assert.equal(inferred,2)
   assert.equal(variants,6)
   assert.equal(await archive.count(),42)
   await tap('返回图鉴')
@@ -147,7 +159,7 @@ try {
   await page.locator('.awards button').last().dispatchEvent('click')
   assert.equal(await page.locator('.section-head .meta').textContent(),'6 / 6')
   assert.deepEqual(errors,[])
-  console.log('Offline subpath,',originals,'originals,',variants,'adaptations,',done.size,'lessons,',steps,'steps and all badges passed')
+  console.log('Offline subpath,',originals,'originals,',inferred,'inferred,',variants,'adaptations,',done.size,'lessons,',steps,'steps and all badges passed')
 } finally {
   s.close()
   await browser.close()

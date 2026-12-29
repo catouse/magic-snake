@@ -40,7 +40,7 @@
 }
 [data-theme=dark] .filters button[aria-pressed=true] .stars{color:var(--on-green)}
 [data-theme=dark] .stars{color:#ffbf48}
-[data-theme=dark] .missing,[data-theme=dark] .awards button{background:var(--paper);border-color:var(--edge)}
+[data-theme=dark] .awards button{background:var(--paper);border-color:var(--edge)}
 [data-theme=dark] .awards button[aria-pressed=true]{background:var(--mint);border-color:var(--green)}
 [data-theme=dark] .awards button.lit svg{color:#ffbc43;fill:#6b4b1b}
 [data-theme=dark] .new-work{background:#153934;border-color:#509e89}

@@ -102,8 +102,8 @@ test('screen close-ups retain every visible counting path in portrait and landsc
       checked++
     })
   }
-  assert.equal(checked,1763)
-  assert.deepEqual({hints,short,half},{hints:876,short:37,half:290})
+  assert.equal(checked,1795)
+  assert.deepEqual({hints,short,half},{hints:887,short:37,half:291})
 })
 
 test('the default camera keeps key points in sight throughout every built-in turn', () => {

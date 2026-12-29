@@ -253,7 +253,7 @@ async function physicalAndDigital(page:Page){
   assert.equal(await button(page,'改一改').count(),0)
   await tap(page,'回到图鉴')
   await tap(page,'闯关')
-  await seen(page,'已拼好 1 / 72')
+  await seen(page,'已拼好 1 / 74')
   console.log('Direct 3D pick, guidance, tap, swipe, rapid pair, reorientation, separate bookmarks and shared completion passed')
 }
 
@@ -330,7 +330,7 @@ async function freePlay(page:Page){
   await seen(page,'正方形拼好啦！')
   await tap(page,'回首页')
   await tap(page,'闯关')
-  await seen(page,'已拼好 2 / 72')
+  await seen(page,'已拼好 2 / 74')
   await page.locator('.awards button').last().tap()
   const next=await page.locator('.grid .tile-label b').first().textContent()
   await tap(page,'开始闯关')
@@ -925,18 +925,18 @@ async function catalog(page:Page){
     done++
     if(done%10===0)console.log(done,'screen tutorials,',steps,'steps,',clicks,'clicks')
   }
-  assert.equal(done,78)
-  assert.equal(steps,1775)
-  assert.equal(clicks,2358)
-  assert.equal(hints,876)
+  assert.equal(done,80)
+  assert.equal(steps,1807)
+  assert.equal(clicks,2393)
+  assert.equal(hints,887)
   assert.deepEqual(covered,[],'both turn buttons must be reachable on single-ruler wins')
   await page.clock.resume()
   await page.reload()
   await tap(page,'闯关')
-  await seen(page,'已拼好 72 / 72')
+  await seen(page,'已拼好 74 / 74')
   await page.locator('.awards button').last().tap()
   assert.equal(await page.locator('.section-head .meta').textContent(),'6 / 6')
-  console.log(done,'screen tutorials,',steps,'steps,',hints,'counting cues,',clicks,'clicks, 72 remix screens at four sizes and both sets of achievements passed')
+  console.log(done,'screen tutorials,',steps,'steps,',hints,'counting cues,',clicks,'clicks, 74 remix screens at four sizes and both sets of achievements passed')
 }
 
 const full=process.argv.includes('--catalog')
