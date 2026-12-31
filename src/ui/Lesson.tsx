@@ -235,7 +235,7 @@ export function Lesson({ model, progress, change, finish, back }: LessonProps) {
         <p>三角面朝上，深蓝头放左边</p>
       </div>}
       <div class={cue?'start-stage orienting '+phase:'start-stage'}>
-        <Stage key={joining?'join':size} step={step} pose={move?before.pose:pose} pair={joining} joining={!!joining}
+        <Stage step={step} pose={move?before.pose:pose} pair={joining} joining={!!joining}
           view={joining && (joining.joinView??model.view)} move={move} previous={anchor} replay={replay} loop={loop}
           seekRef={seek} onProgress={showProgress}
           {...playback} paused={paused || steps || compare || counting || settings}

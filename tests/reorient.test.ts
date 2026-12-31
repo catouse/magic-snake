@@ -1,14 +1,99 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { playable } from '../src/data/catalog.ts'
-import { turnView } from '../src/model/guide.ts'
+import { countRange, countView, turnView } from '../src/model/guide.ts'
 import { lessonSteps } from '../src/model/lesson.ts'
-import { geometry, hinge, rotated, vertices } from '../src/model/snake.ts'
-import { cameraDistance, framing, orientation, START_VIEW } from '../src/model/view.ts'
-import { projection } from '../src/view/draw.ts'
-import { overviewScale, reorient } from '../src/view/reorient.ts'
+import { geometry, hinge, locate, rotated, vertices } from '../src/model/snake.ts'
+import { cameraDistance, displayView, framing, orientation, START_VIEW } from '../src/model/view.ts'
+import { countShot, projection } from '../src/view/draw.ts'
+import { foldAmount, overviewScale, queueFold, refocus, reorient } from '../src/view/reorient.ts'
+import type { Fold } from '../src/view/reorient.ts'
 
 const landscape={width:1093,height:433}, portrait={width:704,height:832}
+
+test('backtrack from the visible angle and cancel only the unplayed part when changing direction',()=>{
+  const [setup,first,second]=lessonSteps(playable.find(m=>m.card===1)!)
+  const straight=geometry(setup.pose), bent=geometry(first.pose)
+  const folds:Fold[]=[]
+  let left=queueFold(folds,0,bent,second.move!,.5,0)
+  const unwind=left
+  left=queueFold(folds,left,straight,first.move!,1,0)
+  assert.equal(folds.length,2)
+  assert.equal(foldAmount(folds[1],left-folds[0].ms),.5)
+  assert.equal(foldAmount(folds[1],0),0)
+  assert.equal(foldAmount(folds[0],folds[0].ms),1)
+  // Next while the current hinge is still unwinding cancels the
+  // earlier hinge entirely, retaining just the unfinished motion.
+  left=queueFold(folds,left-unwind/2,straight,first.move!,0,1)
+  assert.equal(folds.length,1)
+  assert.equal(left,unwind/2)
+  assert.equal(foldAmount(folds[0],left),.25)
+  // Changing direction partway through that same hinge starts exactly
+  // where it was painted, even after several reversals.
+  for(const goal of [1,0,1,0] as const){
+    left*=.7
+    const at=foldAmount(folds[0],left)
+    left=queueFold(folds,left,bent,second.move!,1-goal,goal)
+    assert.equal(folds.length,1)
+    assert.equal(foldAmount(folds[0],left),at)
+    assert.equal(foldAmount(folds[0],0),goal)
+  }
+})
+
+test('track the same seam through a change of crop, scale and angle in screen practice',()=>{
+  const steps=lessonSteps(playable.find(m=>m.card===1)!)
+  for(const size of [landscape,portrait]) for(const i of [1,2]) {
+    const {pose,move}=steps[i], j=move![0], next=steps[i+1].move![0]
+    const before=geometry(steps[i-1].pose), parts=geometry(pose), points=parts.flatMap(vertices)
+    const pivot=hinge(parts,j).pivot, distance=cameraDistance(points)
+    const from={...size,view:turnView(before,move!),origin:pivot,distance:cameraDistance(before.flatMap(vertices)),scale:110}
+    const view=displayView(parts,countView(pose,next,j))
+    const region=parts.slice(...countRange(locate(next,j,pose),parts.length)).flatMap(vertices)
+    const to=countShot({...size,view,origin:framing(points,view,distance).center,distance,scale:1},region)
+    const path=refocus(from,to,pivot,points)
+    assert.deepEqual(path.frame(0,to),from)
+    assert.deepEqual(path.frame(path.duration,to),to)
+    let previous=orientation(from.view), whole=false
+    const a=projection(from).project(pivot), b=projection(to).project(pivot)
+    const frames=Math.ceil(path.duration*60/1000)
+    for(let k=1;k<=frames;k++){
+      const t=k/frames, shot=path.frame(t*path.duration,to), camera=projection(shot)
+      const q=orientation(shot.view)
+      assert.ok(previous.angleTo(q)<.1,'no discontinuous rotation at 60 Hz')
+      previous=q
+      if(i===1){
+        const p=camera.project(pivot), expected=a.clone().lerp(b,t*t*(3-2*t))
+        assert.ok(Math.hypot(p.x-expected.x,p.y-expected.y)<.01,'the last seam leads to the counting dots')
+      }else{
+        const visible=points.filter(v=>{
+          const p=camera.project(v)
+          return p.x>=0 && p.y>=0 && p.x<=size.width && p.y<=size.height
+        })
+        assert.ok(visible.length,'never lose the ruler between ends')
+        if(visible.length===points.length)whole=true
+      }
+    }
+    if(i===2)assert.ok(whole,'show both ends before crossing to the other side')
+  }
+})
+
+test('slide between seams even at the same angle, starting from a manually panned shot',()=>{
+  const parts=geometry(lessonSteps(playable.find(m=>m.card===1)!)[3].pose), points=parts.flatMap(vertices)
+  const pivot=hinge(parts,25).pivot
+  const from={...landscape,view:START_VIEW,origin:pivot,distance:cameraDistance(points),scale:50,pan:{x:95,y:-47}}
+  const to={...landscape,view:from.view,origin:pivot,distance:from.distance,scale:110}
+  const path=refocus(from,to,pivot,points)
+  const mid=path.frame(path.duration/2,to)
+  assert.deepEqual(path.frame(0,to),from)
+  assert.equal(mid.scale,80)
+  assert.ok(orientation(mid.view).angleTo(orientation(to.view))<1e-6)
+  assert.deepEqual(mid.pan,{x:47.5,y:-23.5})
+  assert.deepEqual(path.frame(path.duration,to),to)
+  const taller={...to,height:to.height+72}
+  const first=path.frame(0,taller)
+  assert.equal(first.height,taller.height,'the folded-up seam picker frees space immediately')
+  assert.deepEqual(projection(first).project(pivot),projection(from).project(pivot))
+})
 
 test('pull back from the last seam, rotate the rigid ruler, then approach the new seam',()=>{
   const steps=lessonSteps(playable.find(m=>m.card===1)!)

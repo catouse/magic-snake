@@ -7,7 +7,7 @@ import { geometry, color, colorName, locate, frames, COUNT, SHORT_COUNT } from '
 import type { Move, Piece } from '../model/snake.ts'
 import { countRange, countView, turnView } from '../model/guide.ts'
 import { PLAY_VIEW, bestView, displayView } from '../model/view.ts'
-import { assemble, combine, shortView } from '../model/pair.ts'
+import { combine, shortView } from '../model/pair.ts'
 import { targetShape } from '../model/match.ts'
 import { endPose, practiceStep, turnProblem, undoMove } from '../model/play.ts'
 import type { ScreenProgress } from '../model/play.ts'
@@ -78,7 +78,7 @@ function Demonstration({sequence,start,size,close}:{
   const [j,d]=sequence[index],pose=poses[index]
   return <Dialog label="看示范" className="preview demo" onClose={close}>
     <h2>第 {index+1} / {sequence.length} 步</h2>
-    <Stage pose={pose} move={sequence[index]} replay={replay} label={'示范第 '+(index+1)+' 步'}/>
+    <Stage step={index} pose={pose} move={sequence[index]} replay={replay} label={'示范第 '+(index+1)+' 步'}/>
     <p>{guideText(pose,j,sequence[index-1]?.[0])}，{Math.abs(d)===2?'转半圈':'转一格'}</p>
     <div class="demo-steps">
       <button class="tool" disabled={index===0} onClick={()=>setIndex(index-1)}><ChevronLeft/>上一步</button>
@@ -124,7 +124,6 @@ export function ScreenPlay({model,progress,change,back,finish}:PlayProps){
     const long=targetShape(endPose(model.moves))(endPose(p.turns))
     return long && combine(long,result,pair)
   },[short,result,p.turns,model])
-  const apart=useMemo(()=>join && finished ? assemble(finished,pair,0):undefined,[join,finished,pair])
   useLayoutEffect(()=>{
     if(!pair && matched)finish(matched)
   },[matched,pair])
@@ -135,16 +134,20 @@ export function ScreenPlay({model,progress,change,back,finish}:PlayProps){
     (short?model.moves.length+1:0)+Math.min(currentStep+1,recipe.length)
   const selected=motion?.move[0]??(step && (step.halfway || step.previous===step.move[0])?step.move[0]:picked)
   const ready=!!selected && (!guided || step?.move[0]===selected)
+  const undoing=!!motion && (progress.short??progress.turns).length<history.length
+  const focus=guided && (ready || undoing)
+  const cameraStep=undoing && !step?.halfway ? currentStep-1 : currentStep
   const ref=step && locate(step.move[0],step.previous,poses[step.index])
   const firstSeam=!selected && ref && ref.start===step?.previous && ref.distance>1 ? ref.start+ref.direction : undefined
   const range=useMemo(()=>ref && !ready?countRange(ref,size):undefined,[currentStep,size,ready,guided])
   const camera=useMemo(()=>{
     if(!guided)return PLAY_VIEW
+    if(focus)return turnView(geometry(poses[cameraStep]),recipe[cameraStep])
     if(!step)return bestView(goal)
     const before=poses[step.index]
     const parts=geometry(before)
-    return ready ? turnView(parts,step.move) : displayView(parts,countView(before,step.move[0],step.previous))
-  },[guided,poses,currentStep,ready])
+    return displayView(parts,countView(before,step.move[0],step.previous))
+  },[guided,poses,cameraStep,focus])
   const name=pair?pair.names[short?1:0]:model.name
   const busy=!!motion || joining
   const canRepeat=!!motion && !!step && !step.direction && history.length<(progress.short??progress.turns).length
@@ -190,7 +193,6 @@ export function ScreenPlay({model,progress,change,back,finish}:PlayProps){
   }
   function land(){
     if(!motion)return
-    const undoing=(progress.short??progress.turns).length<history.length
     if(repeat.current && canRepeat){
       // Both quarter-turns were checked before starting the first one.
       playSound('turn')
@@ -228,11 +230,24 @@ export function ScreenPlay({model,progress,change,back,finish}:PlayProps){
     {guided && <div class="timeline" aria-label={'第 '+n+' 步'}>
       {Array.from({length:stepCount(model)},(_,i)=><span key={i} class={i<n?'done':''}/>)}
     </div>}
-    {pair && matched ? <>
-      <h2>{swapped?'长尺拼好啦！':joining?'两把魔尺正在合拢':'把两部分合起来'}</h2>
-      <Stage key="assembled" pose={pose} pieces={joining?finished:join?apart:matched} view={stageGoal}
-        pair={join?pair:undefined} joining={joining} label={model.name+(join?'合起来':'长尺')}
-        onFinish={()=>{if(joining && finished)finish(finished)}}/>
+    {pair && matched ? <h2>{swapped?'长尺拼好啦！':joining?'两把魔尺正在合拢':'把两部分合起来'}</h2> :
+      <div class={guided?'prompt':'prompt challenge'}>
+        <h2 aria-live="polite" class={error?'try-again':''}>{error||(hint ? observation(model,short):instruction)}</h2>
+        {hint && <button class="circle" aria-label="收起提示" onClick={()=>setHint(false)}><X/></button>}
+        {!guided && <button class="target" aria-label="观察目标" onClick={()=>setPopup('target')} disabled={busy}>
+          <CanvasArt pose={goal} view={view}/><span><Eye/>看目标</span>
+        </button>}
+      </div>}
+    <div key="board" class={pair && matched?'pair-stage':'board'}>
+      {pair && matched ?
+        <Stage key={reset} pose={pose} pieces={finished} view={stageGoal}
+          pair={join?pair:undefined} joining={joining} label={model.name+(join?'合起来':'长尺')}
+          onFinish={()=>{if(joining && finished)finish(finished)}}/> :
+        <Stage key={reset} step={step?.index} pose={pose} view={camera} selected={selected} editor focus={focus}
+          range={range} previous={ready?undefined:ref?.start} firstSeam={firstSeam} move={motion?.move} onPick={pick} onFinish={land}
+          onTurn={ready?turn:undefined} canRepeat={canRepeat} blocked={blocked} label={model.name+'，点接缝选择转动的位置'}/>}
+    </div>
+    {pair && matched ?
       <footer class="join-actions">
         {!joining && <>
           <button class="secondary" onClick={undo}><Undo2/>撤销</button>
@@ -241,20 +256,7 @@ export function ScreenPlay({model,progress,change,back,finish}:PlayProps){
             else {playSound('pick');setPicked(0);setHint(false);clear();change({...p,short:[]})}
           }}>{join?'合起来':'换 24 段短尺'}<ChevronRight/></button>
         </>}
-      </footer>
-    </>:<>
-      <div class={guided?'prompt':'prompt challenge'}>
-        <h2 aria-live="polite" class={error?'try-again':''}>{error||(hint ? observation(model,short):instruction)}</h2>
-        {hint && <button class="circle" aria-label="收起提示" onClick={()=>setHint(false)}><X/></button>}
-        {!guided && <button class="target" aria-label="观察目标" onClick={()=>setPopup('target')} disabled={busy}>
-          <CanvasArt pose={goal} view={view}/><span><Eye/>看目标</span>
-        </button>}
-      </div>
-      <div class="board">
-        <Stage key={size+'-'+reset} pose={pose} view={camera} selected={selected} editor focus={guided && ready}
-          range={range} previous={ready?undefined:ref?.start} firstSeam={firstSeam} move={motion?.move} onPick={pick} onFinish={land}
-          onTurn={ready?turn:undefined} canRepeat={canRepeat} blocked={blocked} label={model.name+'，点接缝选择转动的位置'}/>
-      </div>
+      </footer> : <>
       {!ready && unfold && <Seams count={size} anchor={ref?.start} direction={ref?.direction??1} selected={selected} pick={pick}/>}
       <footer class="screen-bar">
         <button class="secondary" disabled={!history.length || busy} onClick={undo}><Undo2/>撤销</button>

@@ -212,6 +212,8 @@ dialog::backdrop{background:#19353460;backdrop-filter:blur(5px)}
 .spin-tip svg{width:20px}
 .setup-copy{text-align:center;padding:18px 0}
 .setup-copy p{margin-top:9px;color:var(--muted);font-size:18px}
+.start-stage.orienting{overflow:visible}
+.setup-copy:has(+.start-stage.orienting),.setup-copy+.start-stage.orienting :is(.ends,.spin-tip,.peek){visibility:hidden}
 .join-copy{display:flex;align-items:center;justify-content:center;gap:16px;width:min(100%,820px);margin:12px auto;
   font-weight:650;font-size:20px;text-align:center;line-height:1.5;text-wrap:balance}
 .join-copy .peek{position:static;width:auto;min-height:44px;background:var(--mint);flex-direction:row;padding:8px 14px;gap:10px}

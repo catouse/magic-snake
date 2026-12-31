@@ -12,7 +12,9 @@ import type { View } from '../model/view.ts'
 import { atlas, countHint, countShot, painter, projection, seamMarker, seamOutline, snapshot, turnArrow } from './draw.ts'
 import type { Shot } from './draw.ts'
 import { surfaces } from './surface.ts'
-import { overviewScale, reorient } from './reorient.ts'
+import { foldAmount, overviewScale, queueFold, refocus, reorient } from './reorient.ts'
+import type { Fold } from './reorient.ts'
+import { changeRulers } from './rulers.ts'
 
 export type Phase = 'turning' | 'waiting' | 'approaching' | 'playing' | 'idle'
 
@@ -115,6 +117,7 @@ export function Stage(props: StageProps) {
     let disposed=false, raf=0, gestureFrame=0, timer=0
     let parts: Piece[]=[], shown: Piece[]=[]
     let joining: Pair|undefined
+    let preview=false
     let sample: V[]=[]
     let joint=0, move: Move|undefined, view: View=START_VIEW, preset: View=START_VIEW
     let near=close, zoom=1, shot: Shot, lastView:View|undefined
@@ -122,12 +125,14 @@ export function Stage(props: StageProps) {
     let pan:Shot['pan']
     let distance=0, initial:ReturnType<typeof framing>
     let framedView:View, full:ReturnType<typeof framing>
-    let step: number|undefined, turn: ReturnType<typeof reorient>
+    let step: number|undefined, turn: ReturnType<typeof reorient> | ReturnType<typeof changeRulers>
+    const unfinished:Fold[]=[]
+    let remaining=0, rewind=0
     let aligned=false
     let phase:Phase='idle', elapsed=0, last=0, duration=0, amount=0
-    let shownAt=-1
+    let shownAt:number|undefined
     let waitForRelease=false, contextLost=false
-    let w=0,h=0
+    let w=0,h=0,stageY=0,slide=0,offsetY=0,reveal=0,crop=0
     let hits: V[]=[]
     const covered=new Set<number>()
     const fingers=new Map<number,V>()
@@ -142,25 +147,16 @@ export function Stage(props: StageProps) {
       if (latest.current.paused || waitForRelease) return false
       return phase==='turning' || phase==='approaching' || (phase==='playing' && amount>0 && amount<1)
     }
-    const redraw=()=>{
-      if (gestureFrame) {
-        cancelAnimationFrame(gestureFrame);gestureFrame=0
-        setPanned(!!pan)
-      }
-      if (disposed || !parts.length || !w || !h) return
-      const pin=joint || inspect
-      const pivot=pin?hinge(parts,pin).pivot:null
-      const turning=phase==='turning'
-      const stop=turning && latest.current.pauseAfterTurn
+    function destination(pivot:V|null,stop=false):Shot {
       if (view!==framedView && (region.length || !near || !pivot || stop)) {
         full=view===preset ? initial : framing(sample,view,distance)
         framedView=view
       }
       if (near && region.length) {
-        shot=countShot({view,origin:full.center,distance,scale:1,width:w,height:h},region,zoom)
+        return countShot({view,origin:full.center,distance,scale:1,width:w,height:h},region,zoom)
       } else if (near && pivot && !stop) {
         const scale=latest.current.editor?Math.min(w/6.9,h/3.55,172):Math.min(w/9,h/5.2,112)
-        shot={view,origin:pivot,distance,scale:scale*zoom,width:w,height:h}
+        return {view,origin:pivot,distance,scale:scale*zoom,width:w,height:h}
       } else {
         // Orbit at the original magnification. Pull back only to avoid
         // clipping, never zoom in just because the ruler points at us.
@@ -169,10 +165,45 @@ export function Stage(props: StageProps) {
           : Math.max(.1,Math.min((w-56)/width,(h-46)/height))
         // Keep the chosen seam visible when zooming into a long ruler.
         const origin=aligned && pivot && zoom>1 ? full.center.clone().lerp(pivot,1-1/(zoom*zoom)) : full.center
-        shot={view,origin,distance,scale:scale*zoom,width:w,height:h}
+        return {view,origin,distance,scale:scale*zoom,width:w,height:h}
       }
-      if (turn && phase!=='waiting') shot=turn.frame(elapsed,shot,zoom,stop)
-      if (pan && !turning && (pivot || latest.current.editor)) {
+    }
+    const redraw=()=>{
+      if (gestureFrame) {
+        cancelAnimationFrame(gestureFrame);gestureFrame=0
+        setPanned(!!pan)
+      }
+      if (disposed || !parts.length || !w || !h) return
+      const pin=joint || inspect
+      const pivot=pin?hinge(parts,pin).pivot:null
+      const stop=phase==='turning' && latest.current.pauseAfterTurn
+      shot=destination(pivot,stop)
+      let scene:Piece[]|undefined
+      if (turn && phase!=='waiting') {
+        // Retrace the current fold first. Move the eye to the previous
+        // seam before unwinding that hinge to the start of its demo.
+        const end=stop ? turn.aligned : turn.duration
+        remaining=Math.max(0,-elapsed,Math.min(rewind,end-elapsed))
+        const frame:Shot & {pieces?:Piece[]}=turn.frame(Math.max(0,elapsed+rewind),shot,zoom,stop)
+        shot=frame
+        if (remaining<=rewind) scene=frame.pieces
+      } else remaining=0
+      if (slide || offsetY) {
+        const t=turn ? clamp((elapsed+rewind)/turn.duration,0,1) : 1
+        offsetY=slide*(1-t*t*(3-2*t))
+        root.style.translate=offsetY?'0 '+offsetY+'px':''
+        if (!offsetY) slide=0
+      }
+      if (reveal || crop) {
+        // A shorter instruction block exposes more of a close-up at the
+        // bottom. Uncover those pixels as the camera pulls away.
+        const t=turn?.pullBack ? clamp((elapsed+rewind)/turn.pullBack,0,1) : 1
+        crop=reveal*(1-t*t*(3-2*t))
+        canvas.style.clipPath=crop ? 'inset(0 0 '+crop+'px)' : ''
+        if (t===1) reveal=0
+      }
+      const turning=phase==='turning' || turn?.aligned===0 || remaining>0
+      if (pan && phase!=='turning' && (pivot || latest.current.editor)) {
         // Leave the seam clear of the controls along the top and bottom.
         const p=pivot?projection(shot).project(pivot):new V(w/2,h/2)
         const margin=clamp(shot.scale*.8,28,64)
@@ -181,11 +212,22 @@ export function Stage(props: StageProps) {
         pan.y=clamp(pan.y,Math.min(0,my-p.y),Math.max(0,h-my-p.y))
         shot.pan=shot.pan?{x:shot.pan.x+pan.x,y:shot.pan.y+pan.y}:pan
       }
-      // A camera gesture changes the projection, not the hinge positions.
-      if (shownAt!==amount) {
+      // Hold the same rigid pose while the camera travels between hinges.
+      const poseTime=remaining>0 ? -remaining : amount
+      if (scene) {
+        shown=scene
+      } else if (shownAt!==poseTime && remaining>0) {
+        let left=remaining
+        for (const f of unfinished) {
+          if (left>f.ms) {left-=f.ms;continue}
+          shown=rotated(f.parts,f.move,foldAmount(f,left))
+          break
+        }
+      } else if (shownAt!==poseTime) {
+        unfinished.length=0
         shown=move ? rotated(parts,move,amount) : joining ? assemble(parts,joining,amount) : parts
-        shownAt=amount
       }
+      shownAt=scene?undefined:poseTime
       let drawn=paint.draw(shown,shot,turning ? 0 : joint,moving())
       // The overlay stays empty until the new seam comes into view.
       if (turning && elapsed>0 && !paint.pending) return
@@ -326,6 +368,7 @@ export function Stage(props: StageProps) {
     }
     const measure=()=>{
       w=root.clientWidth;h=root.clientHeight
+      stageY=root.getBoundingClientRect().top-offsetY
       const ratio=Math.min(2,window.devicePixelRatio)
       const width=Math.round(w*ratio), height=Math.round(h*ratio)
       if (top.width!==width) top.width=width
@@ -338,6 +381,7 @@ export function Stage(props: StageProps) {
     }
     function setPhase(next:Phase){
       phase=next
+      root.toggleAttribute('data-refocusing',turn?.aligned===0)
       latest.current.onPhase?.(next)
     }
     // A single clock drives both the camera and the hinge. Resuming starts
@@ -392,7 +436,7 @@ export function Stage(props: StageProps) {
           if (p.pauseAfterTurn) {waitAtAngle();return}
           setPhase('approaching')
         }
-        if (elapsed>=turn.duration) {play();return}
+        if (elapsed>=turn.duration) {arrive();return}
         redraw()
       } else if (elapsed>=0) {
         const t=Math.min(1,elapsed/duration)
@@ -406,9 +450,25 @@ export function Stage(props: StageProps) {
       }
       raf=requestAnimationFrame(tick)
     }
-    function play(){
+    function arrive(){
+      if (turn && 'rulers' in turn && step!==latest.current.step) {
+        elapsed=turn.duration
+        redraw()
+        turn=undefined
+        load()
+        return
+      }
+      if (move || joining) {play();return}
+      cancel()
       turn=undefined
-      elapsed=latest.current.editor ? 0 : -420
+      amount=1
+      setPhase('idle')
+      redraw()
+    }
+    function play(){
+      // Pause briefly between retracing a hinge and showing it forwards.
+      elapsed=latest.current.editor || turn?.aligned===0 && !rewind && !joining ? 0 : -420
+      turn=undefined
       setPhase('playing')
       drawFold(0)
       sync()
@@ -418,35 +478,80 @@ export function Stage(props: StageProps) {
       if (aligned) {near=false;setClose(false)}
       setAdjusted(false)
       latest.current.onView?.(view)
-      if (phase==='turning') {
+      if (turn?.aligned===0) arrive()
+      else if (phase==='turning') {
         if (latest.current.pauseAfterTurn) waitAtAngle()
         else play()
       } else redraw()
     }
     function load(){
       const p=latest.current
-      const changing=step!==undefined && p.step!==undefined && p.step!==step
+      // The screen exercise lets the player orbit the separated rulers.
+      // Keep that exact framing, even if Join was tapped during the approach.
+      if (preview && p.pieces && p.pair && p.joining && !joining) {
+        joining=p.pair
+        parts=p.pieces
+        duration=2800
+        if (!turn) play()
+        return
+      }
+      const change=step!==undefined && p.step!==undefined ? p.step-step : 0
+      const changing=change!==0
+      const adjacent=Math.abs(change)===1, back=change===-1
+      const next=p.pieces??shape(p.pose,p.pair)
+      const different=!!parts.length && parts.length!==next.length
+      const inTransit=turn && 'rulers' in turn
+      // A second Back tap can arrive while the other ruler is still on
+      // screen. Reach the single ruler before retracing the next hinge.
+      if (inTransit && rewind && back && !different) return
+      const switching=!!parts.length && (preview!==!!p.pieces || adjacent && different ||
+        inTransit && (p.editor || adjacent) && shown.length!==next.length)
+      preview=!!p.pieces
+      const previousY=stageY+offsetY,previousHeight=h-crop
       // Setup and playback have different controls. Use the new stage size
       // for the first frame even if ResizeObserver hasn't run yet.
-      if (!parts.length || changing) measure()
+      if (!parts.length || changing || switching || p.focus && lastView!==p.view) measure()
       // Replay the fold from the chosen angle. Replaying the turn itself
       // or moving to another step starts a new camera path below.
-      if (!p.editor && (aligned || pan) && !turn && !changing) {
+      if (!p.editor && (aligned || pan) && !turn && !changing && !switching) {
         p.onView?.(view)
         play()
         return
       }
-      const sequential=p.step!==undefined && step===p.step-1
+      const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      const lastJoint=joint
+      const connect=adjacent && !p.editor && !reduced
+      // The setup heading changes the canvas position and height. Keep
+      // the ruler in the same screen pixels until the camera moves.
+      slide=connect && (!p.move || switching) ? previousY-stageY : 0
+      reveal=0
+      if (switching && !reduced) {
+        if (connect && previousHeight>h) slide+=(previousHeight-h)/2
+        reveal=Math.max(0,h+stageY+slide-previousHeight-previousY)
+      }
+      if ((connect || switching) && shot && (previousY!==stageY || shot.height!==h)) {
+        const y=(shot.pan?.y??0)+(shot.height-h)/2+previousY-stageY-slide
+        shot={...shot,height:h,pan:{x:shot.pan?.x??0,y}}
+      }
+      if (!connect || !remaining) {unfinished.length=0;remaining=0}
+      if (connect && move) remaining=queueFold(unfinished,remaining,parts,move,amount,back?0:1)
+      const split=joining && amount>0 ? {pair:joining,amount} : undefined
+      const outgoing=split ? parts : shown
       const wasSetup=!move && !joining
       const repeat=!changing && (phase==='turning' || phase==='waiting') ? turn : undefined
       step=p.step
       cancel()
       waitForRelease=false
-      parts=p.pieces??shape(p.pose,p.pair)
-      shownAt=-1
+      parts=next
+      shownAt=undefined
       joining=p.joining ? p.pair : undefined
       move=p.move
-      duration=p.editor ? window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 235 :
+      if (connect && back && move) remaining=queueFold(unfinished,remaining,parts,move,1,0)
+      const undo=unfinished[0]
+      rewind=back && undo && undo.move===move && undo.to===0 ? undo.ms : 0
+      const landing=unfinished[rewind?1:0]
+      const transfer=!reduced && !!shot && (switching || adjacent && (landing?.parts??outgoing).length!==parts.length)
+      duration=p.editor ? reduced ? 1 : 235 :
         joining ? 2800 : move && Math.abs(move[1])===2 ? 2100 : 1550
       joint=p.selected || move?.[0] || 0
       region=p.range && !move?parts.slice(...p.range).flatMap(vertices):[]
@@ -458,7 +563,7 @@ export function Stage(props: StageProps) {
       if (!holdView) {view=preset;resetFraming();setAdjusted(false);if(p.editor)near=!!p.focus || !!region.length}
       if (move && !p.editor) p.onView?.(view)
       if (!joint && !region.length) {near=false;pan=undefined}
-      else if (move && !p.editor && (wasSetup || aligned)) near=true
+      else if (move && !p.editor && (wasSetup || aligned || different)) near=true
       // A collision can involve the far end of the ruler. If either
       // marker falls outside this close-up, show both from the same side.
       if(p.blocked && shot && (near || zoom>1 || pan)){
@@ -474,27 +579,40 @@ export function Stage(props: StageProps) {
       setClose(near)
       sample=parts.flatMap(vertices)
       distance=cameraDistance(sample)
-      turn=changing && shot && move && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-        ? reorient(shot,preset,sample.slice(),sequential,distance) : repeat
+      if (changing && shot && move && !p.editor && !reduced && !different && !transfer) {
+        const held=rewind ? rotated(parts,move,undo.from).flatMap(vertices) : sample.slice()
+        turn=reorient(shot,preset,held,adjacent,distance)
+      } else turn=repeat
       if (move) {
         const frames=turn && Math.abs(move[1])===2 ? 8 : 4
         for (let i=1;i<=frames;i++) sample.push(...rotated(parts,move,i/frames).flatMap(vertices))
       }
-      if (joining) sample.push(...assemble(parts,joining,0).flatMap(vertices))
+      if (p.pair && (joining || preview)) {
+        const apart=assemble(parts,p.pair,0)
+        sample.push(...apart.flatMap(vertices))
+        if (!joining) parts=apart
+      }
       framedView=preset
       full=initial=framing(sample,preset,distance)
+      const follow=p.editor ? p.step!==undefined && !holdView : adjacent
+      const anchor=joint || lastJoint
+      if (transfer) {
+        const target=destination(joint?hinge(parts,joint).pivot:null)
+        const before=landing ? rotated(landing.parts,landing.move,landing.to) : outgoing
+        const after=rewind ? rotated(parts,move!,undo.from) : joining ? assemble(parts,joining,0) : parts
+        turn=changeRulers(shot,before,target,after,split)
+      } else if (!turn && shot && follow && anchor && !reduced && !different) {
+        const target=destination(joint?hinge(parts,joint).pivot:null)
+        turn=refocus(shot,target,hinge(parts,anchor).pivot,sample)
+      }
       if (turn) {
-        elapsed=amount=0
+        elapsed=-remaining
+        amount=0
         p.onProgress?.(0)
-        setPhase('turning')
+        setPhase(turn.aligned?'turning':'approaching')
         redraw()
         sync()
-      } else if (move || joining) play()
-      else {
-        amount=1
-        setPhase('idle')
-        redraw()
-      }
+      } else arrive()
     }
     const changeLoop=()=>{
       if (phase!=='idle') return
@@ -503,6 +621,7 @@ export function Stage(props: StageProps) {
     }
     control.current={load,loop:changeLoop,sync,home,seek,zoom(n){
       near=n;resetFraming()
+      if (turn?.aligned===0) {arrive();return}
       if (phase==='waiting') setAdjusted(true)
       redraw()
     }}
@@ -609,7 +728,7 @@ export function Stage(props: StageProps) {
         pinch=undefined
         cancelAnimationFrame(gestureFrame);gestureFrame=0
         waitForRelease=false
-        if (latest.current.editor && phase!=='idle') {
+        if (latest.current.editor && move && phase!=='idle') {
           amount=1
           setPhase('idle')
           latest.current.onFinish?.()

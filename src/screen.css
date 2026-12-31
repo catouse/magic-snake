@@ -8,7 +8,7 @@
 .screen-play .timeline span{height:clamp(6px,.85dvh,9px);border-radius:30px}
 .screen-play h2{font-size:clamp(24px,min(3.7vw,5dvh),54px);text-align:center;margin:clamp(15px,3dvh,42px) auto 0;text-wrap:balance;letter-spacing:.015em}
 .screen-play .try-again{color:#a34916}
-.board{position:relative;flex:1;min-height:0;display:flex}
+.board,.pair-stage{position:relative;flex:1;min-height:0;display:flex}
 .board .stage canvas{mask-image:linear-gradient(transparent,#000 3%,#000 97%,transparent);-webkit-mask-image:linear-gradient(transparent,#000 3%,#000 97%,transparent)}
 .board .stage canvas[role=img]{mask-image:none;-webkit-mask-image:none}
 .board .view-tools{top:auto;bottom:8px;right:4px}
@@ -22,6 +22,7 @@
 .prompt .target .art{height:clamp(64px,13dvh,132px)}
 .prompt .target span{display:inline-flex;align-items:center;gap:6px;font-size:clamp(14px,1.3vw,18px)}
 .prompt .target svg{width:18px;height:18px}
+.stage[data-refocusing] .turn-arcs{visibility:hidden}
 .turn-arcs{
   position:absolute;left:0;top:0;display:flex;gap:clamp(9px,1.3vw,16px);touch-action:none;
   user-select:none;-webkit-user-select:none;pointer-events:none

@@ -94,6 +94,7 @@ try {
     let view=START_VIEW
     for (let i=1;i<=count;i++) {
       const move=sequence[i].move
+      const swap=!!m.pair && i===m.moves.length+1, join=!!m.pair && i===count
       const next=move ? turnView(geometry(sequence[i-1].pose),move) : START_VIEW
       const changed=!!move && orientation(view).angleTo(orientation(next))>.01
       assert.equal(await page.getByText('先转整把魔尺',{exact:true}).isVisible(),changed,m.name+' '+i)
@@ -118,6 +119,11 @@ try {
         })
         await resume.dispatchEvent('click')
       }
+      if (swap || join) {
+        assert.ok(await page.locator('.start-stage.approaching').count(),m.name+' '+i+' move both rulers')
+        await page.clock.fastForward(2400)
+        assert.equal(await page.locator('.start-stage.orienting').count(),0)
+      }
       view=next
       await page.clock.fastForward(460)
       await page.clock.fastForward(m.pair && i===count ? 3000 : 2260)
@@ -134,7 +140,6 @@ try {
         const settled=!document.querySelector('.orienting') && !document.querySelector('.playbar')!.textContent?.includes('暂停')
         return {label,visible,settled,marked:middle.data.some(x=>x>0),pieces:pieces?pieces-3:0,text:action.textContent}
       },seam)
-      const swap=!!m.pair && i===m.moves.length+1, join=!!m.pair && i===count
       const pieces=join||swap ? 0 : i>m.moves.length ? 24 : 36
       const text=i===count?'我拼好啦':swap?'摆好啦':!m.pair?'下一步':i===m.moves.length?'换短尺':i===count-1?'合起来':'下一步'
       assert.deepEqual(result,{label:'第 '+i+' / '+count+' 步',visible:true,settled:true,marked:!!pieces,pieces,text},m.name+' '+i)

@@ -4,11 +4,15 @@ import { Vector3 as V } from 'three'
 import { catalog, stepCount } from '../src/data/catalog.ts'
 import { decode } from '../src/data/recipes.ts'
 import { replay } from '../src/model/collision.ts'
+import { turnView } from '../src/model/guide.ts'
 import { lessonSteps } from '../src/model/lesson.ts'
 import { assemble, shape } from '../src/model/pair.ts'
-import { COUNT, SHORT_COUNT, frames, locate, straight, vertices } from '../src/model/snake.ts'
+import { COUNT, SHORT_COUNT, frames, geometry, locate, straight, vertices } from '../src/model/snake.ts'
 import type { Move, Piece, Turn } from '../src/model/snake.ts'
-import { basis, faces } from '../src/model/view.ts'
+import { basis, cameraDistance, faces, framing } from '../src/model/view.ts'
+import type { View } from '../src/model/view.ts'
+import { projection } from '../src/view/draw.ts'
+import { changeRulers } from '../src/view/rulers.ts'
 import { surfaces } from '../src/view/surface.ts'
 
 const paired=catalog.filter(m=>m.pair)
@@ -78,6 +82,57 @@ function slide(a: Piece,b: Piece,offset: V) {
   }
   return {collision:end-start>eps, finalGap, initialGap}
 }
+
+test('keep the short ruler in view and clear of the long one when entering or leaving assembly',()=>{
+  for(const {width,height} of [{width:1093,height:424},{width:704,height:810}]) {
+    function fit(parts:Piece[],view:View) {
+      const points=parts.flatMap(vertices),distance=cameraDistance(points)
+      const bounds=framing(points,view,distance)
+      const scale=Math.min((width-56)/bounds.width,(height-46)/bounds.height)
+      return {view,origin:bounds.center,distance,scale,width,height}
+    }
+    for(const m of paired){
+      const steps=lessonSteps(m), pair=m.pair!
+      const short=geometry(steps.at(-2)!.pose), all=shape(steps.at(-1)!.pose,pair)
+      const separate=assemble(all,pair,0)
+      const before=fit(short,turnView(geometry(steps.at(-3)!.pose),steps.at(-2)!.move!))
+      const ready=fit(separate,pair.joinView??m.view)
+      const path=changeRulers(before,short,ready,separate)
+      let last=projection(before).project(short[0].center)
+      const count=Math.ceil(path.duration/16)
+      for(let i=0;i<=count;i++){
+        const shot=path.frame(i*path.duration/count,ready), parts=shot.pieces??separate
+        const {project}=projection(shot)
+        const held=parts.slice(-SHORT_COUNT)
+        for(const v of held.flatMap(vertices)){
+          const p=project(v)
+          assert.ok(p.x>=0 && p.x<=width && p.y>=0 && p.y<=height,m.name+' keep the entire sweep in frame')
+        }
+        const current=project(held[0].center)
+        assert.ok(Math.hypot(current.x-last.x,current.y-last.y)<Math.max(width,height)*.05,m.name+' follow the blue end')
+        last=current
+        if(parts.length>SHORT_COUNT)for(const a of parts.slice(0,COUNT))for(const b of held) {
+          if(a.center.distanceToSquared(b.center)<3)assert.ok(!slide(a,b,new V()).collision,m.name+' separate before aligning')
+        }
+      }
+      // Drag, pinch and turn the device during the handoff. Both sides
+      // of the final approach must still project the same prism.
+      const adjusted={...ready,width:height,height:width,view:before.view,scale:ready.scale*1.2}
+      const edge=path.duration-path.pullBack
+      const ends=[edge-1,edge+1].map(ms=>{
+        const shot=path.frame(ms,adjusted,1.2)
+        assert.equal(shot.width,adjusted.width)
+        assert.equal(shot.height,adjusted.height)
+        return projection(shot).project(shot.pieces![COUNT].center)
+      })
+      assert.ok(Math.hypot(ends[0].x-ends[1].x,ends[0].y-ends[1].y)<.1,m.name+' keep the adjusted view')
+      const back=changeRulers(ready,all,before,short,{pair,amount:.5})
+      assert.deepEqual(back.frame(0,before).pieces,assemble(all,pair,.5))
+      assert.deepEqual(back.frame(300,before).pieces,separate)
+      assert.equal(back.frame(back.duration,before),before)
+    }
+  }
+})
 
 test('all 36 × 24 pairs of pieces clear the full approach and the rulers touch at the end',()=>{
   for (const m of paired) {
